@@ -1,0 +1,6 @@
+.desk-token
+desk.config.json
+*.log
+*.bak-*
+__pycache__/
+.DS_Store

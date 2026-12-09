@@ -1,0 +1,1437 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#2f5bd3">
+<title>PR Review Desk</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@500;600&display=swap">
+<link rel="stylesheet" media="(prefers-color-scheme: dark)" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css">
+<link rel="stylesheet" media="(prefers-color-scheme: light)" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github.min.css">
+<style>
+/* Layout: a review desk. Queue of PRs on the left, the open PR's critical items on the right, stacked when narrow. */
+:root {
+  --bg: #f3f4f6; --surface: #ffffff; --sunken: #eceef2; --fg: #15181e; --muted: #5d6573; --line: #dde1e7;
+  --accent: #2f5bd3; --accent-soft: #e6ecfb; --crit: #b4232c; --crit-soft: #fbe9ea;
+  --clear: #1f7a4d; --clear-soft: #e5f3ec; --quote: #f7f8fa;
+  --code-bg: #f6f8fa; --code-hit: #fff3c4; --code-gutter: #8a93a3;
+  --font-display: "IBM Plex Sans Condensed", "Arial Narrow", system-ui, sans-serif;
+  --font-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --radius: 8px;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0f1116; --surface: #171a21; --sunken: #1d2129; --fg: #e7e9ee; --muted: #9aa2b1; --line: #2a2f3a;
+    --accent: #7d9cf0; --accent-soft: #1d2640; --crit: #f0787e; --crit-soft: #3a1d21;
+    --clear: #5fc794; --clear-soft: #16302a; --quote: #1b1f27;
+    --code-bg: #12151b; --code-hit: #3b3316; --code-gutter: #6b7384;
+    color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 15px; line-height: 1.55; }
+a { color: var(--accent); }
+code, .mono { font-family: var(--font-mono); font-size: 0.86em; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+[hidden] { display: none !important; }
+
+.shell { max-width: 1320px; margin: 0 auto; padding-inline: 20px; padding-block: 20px 40px; display: grid; gap: 18px; }
+.topbar { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 20px; }
+.topbar h1 { font-family: var(--font-display); font-weight: 600; font-size: 1.6rem; letter-spacing: 0.01em; margin: 0; }
+.tally { display: flex; flex-wrap: wrap; gap: 16px; color: var(--muted); font-size: 0.9rem; font-variant-numeric: tabular-nums; }
+.tally strong { color: var(--fg); font-weight: 600; }
+.watchbar { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-size: 0.85rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.watchbar .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--clear); flex: none; }
+.watchbar.paused .dot { background: var(--muted); }
+.watchbar.running .dot { background: var(--accent); animation: pulse 1.2s ease-in-out infinite; }
+.watchbar.failed .dot { background: var(--crit); }
+.watchbar .result { flex-basis: 100%; font-family: var(--font-mono); font-size: 0.76rem; overflow-wrap: anywhere; }
+@keyframes pulse { 50% { opacity: 0.3; } }
+@media (prefers-reduced-motion: reduce) { .watchbar.running .dot { animation: none; } }
+
+.desk { display: grid; grid-template-columns: minmax(260px, 340px) minmax(0, 1fr); gap: 18px; align-items: start; }
+.queue { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; position: sticky; top: 16px; }
+.filters { display: flex; gap: 4px; padding: 10px; border-bottom: 1px solid var(--line); background: var(--sunken); }
+.filters button { flex: 1; font: inherit; font-size: 0.82rem; font-weight: 500; padding: 6px 8px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; }
+.filters button[aria-pressed="true"] { background: var(--surface); color: var(--fg); border-color: var(--line); }
+.queue ol { list-style: none; margin: 0; padding: 0; max-height: calc(100vh - 150px); overflow-y: auto; }
+.queue li + li { border-top: 1px solid var(--line); }
+.row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; width: 100%; text-align: left; padding: 12px 14px; background: transparent; border: 0; border-left: 3px solid transparent; font: inherit; color: inherit; cursor: pointer; }
+.row:hover { background: var(--sunken); }
+.row[aria-current="true"] { background: var(--accent-soft); border-left-color: var(--accent); }
+.row .num { font-family: var(--font-mono); font-size: 0.78rem; color: var(--muted); }
+.row .ttl { grid-column: 1 / -1; font-weight: 500; font-size: 0.92rem; line-height: 1.35; overflow-wrap: anywhere; }
+.row .who { font-size: 0.8rem; color: var(--muted); }
+.row .done-mark { font-size: 0.75rem; color: var(--clear); font-weight: 600; }
+
+.pill { display: inline-flex; align-items: center; gap: 5px; font-size: 0.75rem; font-weight: 600; padding: 2px 8px; border-radius: 999px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pill::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.pill.crit { color: var(--crit); background: var(--crit-soft); }
+.pill.clear { color: var(--clear); background: var(--clear-soft); }
+.pill.muted { color: var(--muted); background: var(--sunken); }
+.pill.merged { color: #fff; background: #7a4fcf; }
+.pill.fresh { color: var(--accent); background: var(--accent-soft); }
+.pill.partial { color: #a15c00; background: #fdf1dc; }
+@media (prefers-color-scheme: dark) { .pill.partial { color: #f0b45f; background: #3a2c14; } }
+.recheck { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-top: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; font-size: 0.86rem; color: var(--muted); }
+.recheck.pushed { border-color: var(--accent); background: var(--accent-soft); color: var(--fg); }
+.recheck .msg { flex: 1 1 220px; min-width: 0; }
+.recheck .err { flex-basis: 100%; color: var(--crit); }
+.spin { display: inline-block; width: 10px; height: 10px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin 0.8s linear infinite; vertical-align: -1px; margin-right: 6px; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
+.verdict { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; font-size: 0.88rem; }
+.verdict .why-now { color: var(--muted); flex: 1 1 260px; min-width: 0; }
+.tldr { margin-top: 12px; padding: 12px 14px 14px; border: 1px solid var(--line); border-radius: 6px; background: var(--quote); }
+.tldr .eyebrow { margin-bottom: 6px; }
+.tldr .md { font-size: 0.93rem; }
+
+.detail { min-width: 0; display: grid; gap: 16px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px 22px; min-width: 0; }
+.eyebrow { font-family: var(--font-display); text-transform: uppercase; letter-spacing: 0.08em; font-size: 0.74rem; font-weight: 600; color: var(--muted); margin: 0 0 10px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.pr-head h2 { font-family: var(--font-display); font-weight: 600; font-size: 1.45rem; line-height: 1.25; margin: 4px 0 10px; text-wrap: balance; overflow-wrap: anywhere; }
+.meta { display: flex; flex-wrap: wrap; gap: 6px 18px; color: var(--muted); font-size: 0.86rem; }
+.meta a { font-weight: 500; }
+
+.ticket { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 4px 12px; margin-top: 16px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 6px; }
+.ticket .tid { font-family: var(--font-mono); font-size: 0.8rem; font-weight: 500; color: var(--accent); background: var(--accent-soft); padding: 3px 8px; border-radius: 5px; white-space: nowrap; }
+.ticket .tname { font-weight: 500; line-height: 1.35; overflow-wrap: anywhere; }
+.ticket .tproj { grid-column: 2; font-size: 0.8rem; color: var(--muted); }
+.ticket a.btn { text-decoration: none; grid-row: 1 / span 2; grid-column: 3; }
+.ticket.none { display: block; color: var(--muted); font-size: 0.88rem; background: var(--sunken); }
+
+.pathbar { display: flex; align-items: center; gap: 10px; margin-top: 12px; padding: 10px 12px; background: var(--sunken); border: 1px solid var(--line); border-radius: 6px; }
+.pathbar .label { font-size: 0.78rem; color: var(--muted); white-space: nowrap; }
+.pathbar code { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 0.85rem; user-select: all; }
+
+.approve { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 12px; }
+.approve input { flex: 1 1 240px; min-width: 0; font: inherit; font-size: 0.88rem; padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--fg); }
+
+.btn { font: inherit; font-size: 0.82rem; font-weight: 500; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); cursor: pointer; white-space: nowrap; }
+.btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.btn:disabled { opacity: 0.55; cursor: default; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn.primary:hover:not(:disabled) { color: #fff; filter: brightness(1.08); }
+.btn.go { background: var(--clear); border-color: var(--clear); color: #fff; }
+.btn.go:hover:not(:disabled) { color: #fff; filter: brightness(1.08); }
+.btn.arming { background: var(--crit); border-color: var(--crit); color: #fff; }
+.btn.done { border-color: var(--clear); color: var(--clear); }
+.linkbtn { font: inherit; font-size: 0.8rem; background: none; border: 0; color: var(--muted); text-decoration: underline; cursor: pointer; padding: 0; }
+
+.items { display: grid; gap: 14px; }
+.item { border: 1px solid var(--line); border-left: 3px solid var(--crit); border-radius: var(--radius); background: var(--surface); padding: 16px 18px; display: grid; gap: 12px; min-width: 0; }
+.item.posted, .item.addressed { border-left-color: var(--clear); }
+.item.partly { border-left-color: #d08a1e; }
+.item.addressed:not(.expanded) { padding-block: 10px; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.item.addressed:not(.expanded) h3 { color: var(--muted); font-weight: 500; }
+.item.addressed h3 .n { color: var(--clear); }
+.addressed-why { grid-column: 1 / -1; margin: 0; font-size: 0.86rem; color: var(--muted); }
+.item.dismissed { border-left-color: var(--line); padding-block: 10px; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.item.dismissed h3 { color: var(--muted); font-weight: 500; }
+.item.dismissed h3 .n { color: var(--muted); }
+.dismissed-bar { display: flex; gap: 10px; align-items: center; }
+.item h3 { margin: 0; font-size: 1rem; font-weight: 600; line-height: 1.4; display: flex; gap: 10px; }
+.item h3 .n { font-family: var(--font-mono); color: var(--crit); font-weight: 500; }
+.item.posted h3 .n { color: var(--clear); }
+
+.code { border: 1px solid var(--line); border-radius: 6px; overflow: hidden; min-width: 0; }
+.code-head { display: flex; justify-content: space-between; gap: 10px; padding: 7px 12px; background: var(--sunken); border-bottom: 1px solid var(--line); font-family: var(--font-mono); font-size: 0.78rem; }
+.code-head a { overflow-wrap: anywhere; }
+.code-body { overflow-x: auto; background: var(--code-bg); }
+.code table { border-collapse: collapse; width: 100%; font-family: var(--font-mono); font-size: 0.8rem; line-height: 1.6; }
+.code td.ln { width: 1%; padding: 0 10px 0 12px; text-align: right; color: var(--code-gutter); user-select: none; font-variant-numeric: tabular-nums; vertical-align: top; }
+.code td.src { padding: 0 12px 0 4px; white-space: pre; }
+.code tr.hit td { background: var(--code-hit); }
+.code tr.hit td.ln { color: var(--fg); font-weight: 500; box-shadow: inset 3px 0 0 var(--crit); }
+.code .state { padding: 10px 12px; color: var(--muted); font-size: 0.82rem; font-family: var(--font-body); }
+
+.composer { display: grid; gap: 8px; }
+.composer label { font-size: 0.72rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.composer textarea { width: 100%; min-height: 92px; resize: vertical; font: inherit; font-size: 0.93rem; line-height: 1.5; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--quote); color: var(--fg); }
+.composer textarea:read-only { opacity: 0.8; }
+.composer .actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.composer .note { font-size: 0.8rem; color: var(--muted); }
+.composer .note.err { color: var(--crit); }
+.composer .note.ok { color: var(--clear); }
+details.why summary { cursor: pointer; font-size: 0.85rem; color: var(--muted); }
+details.why .md { margin-top: 8px; font-size: 0.92rem; }
+
+.clear-note { border: 1px solid var(--line); border-left: 3px solid var(--clear); border-radius: var(--radius); padding: 14px 16px; background: var(--surface); }
+.clear-note strong { color: var(--clear); }
+
+.md { max-width: 75ch; overflow-wrap: anywhere; }
+.md > :first-child { margin-top: 0; }
+.md > :last-child { margin-bottom: 0; }
+.md ul { padding-left: 1.2em; }
+.md li + li { margin-top: 4px; }
+.md pre { overflow-x: auto; background: var(--quote); padding: 10px; border-radius: 6px; }
+.dropped ul { margin: 0; padding-left: 1.2em; color: var(--muted); font-size: 0.9rem; }
+.dropped li + li { margin-top: 6px; }
+.dropped summary { cursor: pointer; font-weight: 500; }
+.empty { color: var(--muted); padding: 28px 22px; text-align: center; }
+.empty h2 { font-family: var(--font-display); color: var(--fg); font-size: 1.2rem; margin: 0 0 6px; }
+
+@media (max-width: 860px) {
+  .desk { grid-template-columns: minmax(0, 1fr); }
+  .queue { position: static; }
+  .queue ol { max-height: 320px; }
+  .shell { padding-inline: 16px; }
+}
+.modeswitch { display: inline-flex; gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: 8px; background: var(--sunken); align-self: center; }
+.modeswitch button { font: inherit; font-size: 0.82rem; font-weight: 500; padding: 4px 14px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; }
+.modeswitch button[aria-pressed="true"] { background: var(--surface); color: var(--fg); box-shadow: 0 0 0 1px var(--line); }
+body.mode-changes .modeswitch { border-color: var(--accent); background: var(--accent-soft); }
+body.mode-changes .modeswitch button[aria-pressed="true"] { color: var(--accent); }
+.modeswitch kbd { font-family: var(--font-mono); font-size: 0.7rem; color: var(--muted); margin-left: 6px; }
+
+.filetree { display: none; }
+body.mode-changes .shell { max-width: none; }
+body.mode-changes .desk { grid-template-columns: minmax(220px, 300px) minmax(0, 1fr); gap: 14px; }
+body.mode-changes .filetree { display: block; }
+body.mode-changes .queue { position: fixed; z-index: 30; top: 0; bottom: 0; left: 0; width: min(360px, 90vw); border-radius: 0 var(--radius) var(--radius) 0; transform: translateX(-102%); transition: transform 0.18s ease; box-shadow: 8px 0 30px rgba(0,0,0,0.35); }
+body.mode-changes .queue ol { max-height: calc(100vh - 60px); }
+body.mode-changes.drawer-open .queue { transform: none; }
+.backdrop { display: none; }
+body.mode-changes.drawer-open .backdrop { display: block; position: fixed; inset: 0; z-index: 20; background: rgba(0,0,0,0.35); }
+@media (prefers-reduced-motion: reduce) { body.mode-changes .queue { transition: none; } }
+
+
+.filetree { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow: auto; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 8px; font-size: 0.84rem; }
+.filetree input { width: 100%; font: inherit; font-size: 0.82rem; padding: 6px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--sunken); color: var(--fg); margin-bottom: 6px; }
+.filetree .viewed-count { font-size: 0.78rem; color: var(--muted); padding: 6px 4px 2px; border-top: 1px solid var(--line); margin-top: 6px; }
+.filetree details > summary { list-style: none; cursor: pointer; color: var(--muted); padding: 3px 4px; border-radius: 5px; overflow-wrap: anywhere; }
+.filetree details > summary::before { content: "▾"; display: inline-block; width: 14px; }
+.filetree details:not([open]) > summary::before { content: "▸"; }
+.filetree details > summary:hover { background: var(--sunken); }
+.filetree .tdir { padding-left: 12px; }
+.filetree .tfile { display: flex; gap: 6px; align-items: baseline; width: 100%; text-align: left; font: inherit; font-size: 0.84rem; border: 0; background: transparent; color: var(--fg); padding: 3px 4px 3px 18px; border-radius: 5px; cursor: pointer; }
+.filetree .tfile:hover { background: var(--sunken); }
+.filetree .tfile.active { background: var(--accent-soft); }
+.filetree .tfile .nm { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.filetree .tfile.is-viewed .nm { color: var(--muted); }
+.filetree .tfile .fdot { color: var(--crit); font-size: 0.7rem; }
+.filetree .tfile .fst { font-family: var(--font-mono); font-size: 0.7rem; color: var(--muted); }
+.filetree .tfile .fst.added { color: var(--clear); }
+.filetree .tfile .fst.deleted { color: var(--crit); }
+
+.changes-head { position: sticky; top: 0; z-index: 6; padding: 12px 16px; display: grid; gap: 4px; }
+.changes-head .line1 { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
+.changes-head h2 { font-family: var(--font-display); font-weight: 600; font-size: 1.15rem; line-height: 1.3; margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.changes-head .meta { font-size: 0.82rem; }
+.add-n { color: var(--clear); font-weight: 600; font-variant-numeric: tabular-nums; }
+.del-n { color: var(--crit); font-weight: 600; font-variant-numeric: tabular-nums; }
+.newer { color: var(--accent); }
+.changes-files { display: grid; gap: 12px; min-width: 0; }
+.dfile { --gh-font: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --gh-canvas: #ffffff; --gh-fg: #1f2328; --gh-num: #6e7781; --gh-border: #d1d9e0; --gh-head: #f6f8fa;
+  --gh-add: #e6ffec; --gh-add-num: #ccffd8; --gh-del: #ffebe9; --gh-del-num: #ffd7d5; --gh-hunk: #ddf4ff; --gh-hunk-num: #b6e3ff;
+  border: 1px solid var(--gh-border); border-radius: 6px; background: var(--gh-canvas); min-width: 0; scroll-margin-top: calc(var(--chead, 70px) + 8px); }
+@media (prefers-color-scheme: dark) {
+  .dfile { --gh-canvas: #0d1117; --gh-fg: #e6edf3; --gh-num: #6e7681; --gh-border: #30363d; --gh-head: #161b22;
+    --gh-add: rgba(46, 160, 67, 0.15); --gh-add-num: rgba(63, 185, 80, 0.3); --gh-del: rgba(248, 81, 73, 0.1); --gh-del-num: rgba(248, 81, 73, 0.3);
+    --gh-hunk: rgba(56, 139, 253, 0.1); --gh-hunk-num: rgba(56, 139, 253, 0.4); }
+}
+.dfh { position: sticky; top: var(--chead, 70px); z-index: 2; display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: var(--gh-head); border-bottom: 1px solid var(--gh-border); border-radius: 6px 6px 0 0; font: 12px/20px var(--gh-font); color: var(--gh-fg); }
+.dfile.folded .dfh { border-bottom: 0; border-radius: 6px; }
+.dfh .fold { font: inherit; border: 0; background: transparent; color: var(--gh-num); cursor: pointer; width: 18px; padding: 0; }
+.dfh .path { flex: 1; min-width: 0; overflow-wrap: anywhere; cursor: pointer; }
+.dfh .path .was { color: var(--gh-num); }
+.dfh .fcount { background: var(--crit-soft); color: var(--crit); border-radius: 999px; padding: 0 8px; font-family: var(--font-body); font-weight: 600; font-size: 0.74rem; }
+.dfh label { display: inline-flex; gap: 6px; align-items: center; font-family: var(--font-body); font-size: 0.78rem; color: var(--gh-num); border: 1px solid var(--gh-border); border-radius: 6px; padding: 2px 9px; cursor: pointer; background: var(--gh-canvas); white-space: nowrap; }
+.dfh label.on { color: var(--gh-fg); border-color: var(--accent); }
+.dbody { overflow-x: auto; border-radius: 0 0 6px 6px; }
+.dbody .state { padding: 12px 14px; color: var(--gh-num); font-size: 0.85rem; display: flex; gap: 12px; align-items: center; }
+table.diff { border-collapse: collapse; width: 100%; font: 12px/20px var(--gh-font); color: var(--gh-fg); background: var(--gh-canvas); tab-size: 4; }
+table.diff td { padding: 0; vertical-align: top; }
+table.diff td.ln { width: 1%; min-width: 50px; padding: 0 10px; text-align: right; color: var(--gh-num); user-select: none; font-variant-numeric: tabular-nums; cursor: pointer; }
+table.diff td.cd { position: relative; padding: 0 10px 0 22px; white-space: pre; }
+table.diff .sg { position: absolute; left: 8px; user-select: none; }
+table.diff tr.hh td { background: var(--gh-hunk); color: var(--gh-num); padding-block: 4px; cursor: default; }
+table.diff tr.hh td.ln { background: var(--gh-hunk-num); }
+table.diff tr.hh td.cd { padding-left: 10px; }
+table.diff tr.add td { background: var(--gh-add); }
+table.diff tr.add td.ln { background: var(--gh-add-num); color: var(--gh-fg); }
+table.diff tr.del td { background: var(--gh-del); }
+table.diff tr.del td.ln { background: var(--gh-del-num); color: var(--gh-fg); }
+table.diff tr.hit td.ln { box-shadow: inset 3px 0 0 var(--crit); font-weight: 600; }
+table.diff .wd-add { background: #abf2bc; border-radius: 2px; }
+table.diff .wd-del { background: rgba(255, 129, 130, 0.4); border-radius: 2px; }
+@media (prefers-color-scheme: dark) { table.diff .wd-add { background: rgba(46, 160, 67, 0.4); } table.diff .wd-del { background: rgba(248, 81, 73, 0.4); } }
+.lc-range { font-size: 0.78rem; color: var(--muted); }
+body.dragging-range, body.dragging-range * { cursor: ns-resize !important; user-select: none; }
+table.diff tr.commenting td { box-shadow: inset 0 0 0 9999px rgba(187, 128, 9, 0.15); }
+table.diff .addc { position: absolute; left: -10px; top: 1px; width: 20px; height: 18px; display: none; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: 6px; background: #1f6feb; color: #fff; font: 600 14px/1 var(--font-body); cursor: pointer; z-index: 1; }
+table.diff tr:not(.hh):hover .addc { display: flex; }
+table.diff tr:not(.hh) td.cd { cursor: pointer; }
+.fmark { font: inherit; font-family: var(--font-body); font-size: 0.72rem; font-weight: 600; margin-left: 14px; padding: 0 8px; border-radius: 999px; border: 0; background: var(--crit-soft); color: var(--crit); cursor: pointer; }
+table.diff tr.trow td { background: var(--gh-canvas); white-space: normal; font: 14px/1.5 var(--font-body); border-block: 1px solid var(--gh-border); }
+.thread { margin: 8px 12px; max-width: 860px; border: 1px solid var(--gh-border); border-radius: 6px; background: var(--surface); }
+.lc { padding: 10px 14px; border-bottom: 1px solid var(--gh-border); }
+.lc:last-child { border-bottom: 0; }
+.lc-head { display: flex; gap: 8px; align-items: center; font-size: 0.82rem; color: var(--muted); margin-bottom: 4px; }
+.lc-head b { color: var(--fg); }
+.lc-head .spacer { flex: 1; }
+.lc .md { font-size: 0.9rem; }
+.lc-composer { padding: 10px; display: grid; gap: 8px; }
+.lc-composer textarea, .rv-panel textarea { width: 100%; min-height: 84px; resize: vertical; font: inherit; font-size: 0.9rem; line-height: 1.5; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--quote); color: var(--fg); }
+.lc-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: flex-end; }
+.lc-actions .note { flex: 1; font-size: 0.8rem; color: var(--muted); }
+.lc-actions .note.err, .rv-panel .note.err { color: var(--crit); }
+.prnav { display: inline-flex; gap: 4px; align-items: center; }
+.prnav .btn { padding: 3px 9px; }
+.prnav #pr-pos { font-size: 0.78rem; color: var(--muted); padding: 0 4px; white-space: nowrap; }
+.rv-wrap { position: relative; margin-left: auto; }
+.rv-wrap .cnt { display: inline-block; min-width: 18px; margin-left: 6px; padding: 0 5px; border-radius: 999px; background: rgba(255,255,255,0.25); font-size: 0.74rem; }
+.rv-panel { position: absolute; right: 0; top: calc(100% + 6px); z-index: 10; width: min(440px, 80vw); display: grid; gap: 10px; padding: 14px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 12px 32px rgba(0,0,0,0.35); }
+.rv-panel h3 { margin: 0; font-size: 0.95rem; }
+.rv-panel label { display: grid; grid-template-columns: auto 1fr; gap: 0 8px; font-size: 0.88rem; cursor: pointer; }
+.rv-panel label small { grid-column: 2; color: var(--muted); font-size: 0.78rem; }
+.rv-panel label.off { opacity: 0.5; cursor: default; }
+.rv-panel .actions { display: flex; gap: 8px; align-items: center; justify-content: flex-end; }
+.rv-panel .note { flex: 1; font-size: 0.8rem; color: var(--muted); }
+.findings-off { border: 1px dashed var(--line); border-radius: var(--radius); padding: 10px 14px; font-size: 0.85rem; color: var(--muted); }
+.findings-off button { margin-left: 6px; }
+@media (max-width: 860px) {
+  body.mode-changes .desk { grid-template-columns: minmax(0, 1fr); }
+  body.mode-changes .filetree { position: static; max-height: 260px; }
+}
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
+</style>
+</head>
+<body>
+<div class="shell">
+  <header class="topbar">
+    <h1>PR Review Desk</h1>
+    <div class="modeswitch" role="group" aria-label="View">
+      <button type="button" data-mode="review" aria-pressed="true">Review</button>
+      <button type="button" data-mode="changes" aria-pressed="false" title="Toggle with c">Changes<kbd>c</kbd></button>
+    </div>
+    <div class="tally" id="tally"><span>Loading reviews…</span></div>
+    <div class="watchbar" id="watchbar"><span class="dot"></span><span id="watch-text">Checking the watcher…</span><button type="button" class="btn" id="watch-now">Check now</button></div>
+  </header>
+  <div class="desk">
+    <div class="backdrop" data-drawer-close></div>
+    <nav class="queue" aria-label="Reviewed pull requests">
+      <div class="filters" role="group" aria-label="Filter">
+        <button type="button" id="f-all" data-filter="all" aria-pressed="true">All</button>
+        <button type="button" id="f-crit" data-filter="crit" aria-pressed="false">Needs comments</button>
+        <button type="button" id="f-clear" data-filter="clear" aria-pressed="false">Looks clean</button>
+      </div>
+      <ol id="queue"></ol>
+    </nav>
+    <nav class="filetree" id="filetree" aria-label="Changed files"></nav>
+    <main class="detail" id="detail">
+      <div class="card empty">
+        <h2>Reviews appear here</h2>
+        <p>The watcher adds each PR it reviews from <span class="watch-channel">your PR channel</span>. Pick one on the left to see its critical items and the comments ready to post.</p>
+      </div>
+    </main>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.1.6/purify.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/languages/django.min.js"></script>
+<script>
+let TOKEN = "__DESK_TOKEN__";
+const CONFIG = __DESK_CONFIG__;
+const REPO = `https://github.com/${CONFIG.repo}`;
+const POLL_MS = 30000;
+const ARM_MS = 4000;
+const RECHECK_POLL_MS = 5000;
+const state = { reviews: [], selected: null, filter: "all", renderedKey: null, status: {}, expanded: new Set(),
+  mode: "review", diffs: {}, fold: {}, treeFilter: "", activeFile: null,
+  hl: {}, composer: null, reviewOpen: null, reviewBody: {}, reviewEvent: {} };
+const LANG_BY_EXT = { py: "python", js: "javascript", mjs: "javascript", cjs: "javascript", jsx: "javascript", ts: "typescript", tsx: "typescript", css: "css", scss: "scss", json: "json", yml: "yaml", yaml: "yaml", md: "markdown", sh: "bash", toml: "ini", ini: "ini", cfg: "ini", sql: "sql", xml: "xml", svg: "xml" };
+const LARGE_DIFF_LINES = 400;
+const GENERATED = [/(^|\/)migrations\/\d{4}_[^/]*\.py$/, /(^|\/)(poetry\.lock|package-lock\.json|webpack-stats\.json)$/, /(^|\/)(webpack_bundles|dist)\//, /\.min\.(js|css)$/, /\.(png|jpe?g|gif|svg|ico|pdf|woff2?)$/];
+
+const $ = (sel) => document.querySelector(sel);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const md = (s) => (window.marked && window.DOMPurify ? DOMPurify.sanitize(marked.parse(s || "")) : `<p>${esc(s)}</p>`);
+const inlineMd = (s) => (window.marked && window.DOMPurify ? DOMPurify.sanitize(marked.parseInline(s || "")) : esc(s));
+const current = () => state.reviews.find((r) => r.number === state.selected);
+
+async function api(path, body, retried = false) {
+  const opts = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json", "X-Desk-Token": TOKEN }, body: JSON.stringify(body) };
+  const res = await fetch(path, opts);
+  if (res.status === 403 && body !== undefined && !retried) {
+    const fresh = await fetch("/api/token").then((r) => r.json()).catch(() => null);
+    if (fresh?.token && fresh.token !== TOKEN) { TOKEN = fresh.token; return api(path, body, true); }
+    throw new Error("The desk server refused this request. Reload the window (⌘R) and try again.");
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+  return data;
+}
+
+function reviewedLabel(iso) {
+  const d = new Date(iso);
+  return isNaN(d) ? "" : d.toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+}
+const itemState = (r, i) => r.desk?.items?.[String(i)] || {};
+const verdictOf = (r, i) => r.recheck?.items?.[String(i)];
+const checkedHead = (r) => r.recheck?.head || r.head;
+const hasNewCommits = (r) => prIsOpen(r) && Boolean(r.current_head) && r.current_head !== checkedHead(r);
+const rechecking = (r) => Boolean(r.recheck_job?.running);
+function itemIsOpen(r, i) {
+  const it = itemState(r, i);
+  return !it.posted_url && !it.dismissed_at && verdictOf(r, i)?.verdict !== "addressed";
+}
+const openCount = (r) => (r.critical || []).filter((_, i) => itemIsOpen(r, i)).length;
+function pill(r) {
+  if (!r.critical_count) return `<span class="pill clear">Clean</span>`;
+  const open = openCount(r);
+  return open ? `<span class="pill crit">${open} open</span>` : `<span class="pill muted">All handled</span>`;
+}
+function itemSpot(r, c, i) {
+  const v = verdictOf(r, i);
+  return v ? { head: r.recheck.head, file: v.file, line: v.line } : { head: r.head, file: c.file, line: c.line };
+}
+const commentHref = (spot) => `${REPO}/blob/${encodeURIComponent(spot.head)}/${spot.file.split("/").map(encodeURIComponent).join("/")}#L${spot.line}`;
+
+const prIsOpen = (r) => r.pr_state === "OPEN" || r.pr_state === "UNKNOWN" || !r.pr_state;
+const awaitingYou = (r) => prIsOpen(r) && !myApproval(r);
+
+function visible() {
+  if (state.filter === "all") return state.reviews;
+  return state.reviews.filter((r) => awaitingYou(r) && (state.filter === "crit" ? openCount(r) > 0 : openCount(r) === 0));
+}
+
+function prStatePill(r) {
+  if (r.pr_state === "MERGED") return `<span class="pill merged">Merged</span>`;
+  if (r.pr_state === "CLOSED") return `<span class="pill muted">Closed</span>`;
+  return "";
+}
+
+function renderTally() {
+  const total = state.reviews.length;
+  const crit = state.reviews.filter((r) => awaitingYou(r) && openCount(r) > 0).length;
+  const merged = state.reviews.filter((r) => r.pr_state === "MERGED").length;
+  const approved = state.reviews.filter((r) => myApproval(r)).length;
+  $("#tally").innerHTML = total
+    ? `<span><strong>${total}</strong> reviewed</span><span><strong>${crit}</strong> need comments</span><span><strong>${approved}</strong> approved</span><span><strong>${merged}</strong> merged</span>`
+    : `<span>No reviews yet</span>`;
+}
+
+function renderQueue() {
+  const rows = visible();
+  $("#queue").innerHTML = rows.length
+    ? rows.map((r) => `<li><button type="button" class="row" data-pr="${r.number}" aria-current="${r.number === state.selected}">
+        <span class="num">#${r.number}</span>${pill(r)}
+        <span class="ttl">${esc(r.title)}</span>
+        <span class="who">${esc(r.author_login)} · ${esc(reviewedLabel(r.reviewed_at))}</span>
+        ${prStatePill(r) || (rechecking(r) ? `<span class="pill fresh">Re-checking…</span>` : hasNewCommits(r) && r.critical_count ? `<span class="pill fresh">New commits</span>` : myApproval(r) ? `<span class="done-mark">Approved</span>` : "")}
+      </button></li>`).join("")
+    : `<li class="empty">${state.filter === "all" ? "No reviews yet." : "Nothing waiting on you here. Approved, merged and closed PRs are under All."}</li>`;
+}
+
+function ticketPanel(t) {
+  if (!t || !t.id) return `<div class="ticket none">No Linear ticket found for this PR.</div>`;
+  const safeUrl = /^https:\/\/linear\.app\//.test(t.url || "") ? t.url : (CONFIG.linear_workspace ? `https://linear.app/${encodeURIComponent(CONFIG.linear_workspace)}/issue/${encodeURIComponent(t.id)}` : "#");
+  return `<div class="ticket"><span class="tid">${esc(t.id)}</span><span class="tname">${esc(t.title || "Linear ticket")}</span>
+    <a class="btn" href="${esc(safeUrl)}" target="_blank" rel="noopener">Open in Linear</a>${t.project ? `<span class="tproj">${esc(t.project)}</span>` : ""}</div>`;
+}
+
+function statusPill(s) {
+  if (!s) return `<span class="pill muted">Checking GitHub…</span>`;
+  if (s.error) return `<span class="pill muted">GitHub status unavailable</span>`;
+  if (s.state !== "OPEN") return `<span class="pill muted">${esc(s.state.toLowerCase())}</span>`;
+  if (s.reviewDecision === "APPROVED") return `<span class="pill clear">Approved on GitHub</span>`;
+  if (s.reviewDecision === "CHANGES_REQUESTED") return `<span class="pill crit">Changes requested</span>`;
+  return `<span class="pill muted">Open, review required</span>`;
+}
+
+function myApproval(r) {
+  const s = state.status[r.number];
+  const verdict = s && !s.error ? s.my_review : r.my_review;
+  const approvedHere = r.desk?.approved_url && (!verdict || (r.desk.approved_at || "") > (verdict.submitted_at || ""));
+  if (approvedHere) return { url: r.desk.approved_url };
+  return verdict?.state === "APPROVED" ? { url: verdict.url } : null;
+}
+
+function approveBlock(r) {
+  const s = state.status[r.number];
+  const approval = myApproval(r);
+  if (approval) return `<div class="approve"><span class="pill clear">You approved this on GitHub</span>${approval.url ? `<a href="${esc(approval.url)}" target="_blank" rel="noopener">View approval</a>` : ""}</div>`;
+  if (!s) return `<div class="approve"><span class="note">Checking whether you've already approved…</span></div>`;
+  const blocked = !s.error && s.state !== "OPEN";
+  return `<div class="approve">
+    <input id="approve-note" type="text" placeholder="Approval note (optional)" ${blocked ? "disabled" : ""}>
+    <button type="button" class="btn go" data-approve ${blocked ? "disabled" : ""}>Approve PR</button>
+    <span class="note" id="approve-msg"></span>
+  </div>`;
+}
+
+function recheckBlock(r) {
+  if (!r.critical_count || !prIsOpen(r)) return "";
+  const job = r.recheck_job;
+  const counts = r.recheck ? Object.values(r.recheck.items).reduce((acc, v) => ({ ...acc, [v.verdict]: (acc[v.verdict] || 0) + 1 }), {}) : null;
+  let msg;
+  if (rechecking(r)) msg = `<span class="spin"></span>Re-checking the comments against ${esc(job.head.slice(0, 9))}. This takes a few minutes.`;
+  else if (hasNewCommits(r)) msg = `<strong>New commits since ${r.recheck ? "the last re-check" : "this review"}.</strong> Head is now <span class="mono">${esc(r.current_head.slice(0, 9))}</span>.`;
+  else if (r.recheck) msg = `Re-checked ${esc(reviewedLabel(r.recheck.checked_at))} at <span class="mono">${esc(r.recheck.head.slice(0, 9))}</span>: ${counts.addressed || 0} addressed, ${counts.partly_addressed || 0} partly, ${counts.still_stands || 0} still stand.`;
+  else msg = `No new commits since this review.`;
+  const canRun = !rechecking(r) && (hasNewCommits(r) || !r.current_head);
+  const error = !rechecking(r) && job?.error ? `<span class="err">Last re-check failed: ${esc(job.error)}</span>` : "";
+  return `<div class="recheck ${hasNewCommits(r) && !rechecking(r) ? "pushed" : ""}"><span class="msg">${msg}</span>
+    <button type="button" class="btn ${hasNewCommits(r) ? "primary" : ""}" data-recheck ${canRun ? "" : "disabled"}>Re-check comments</button>${error}</div>`;
+}
+
+function verdictLine(r, i) {
+  const v = verdictOf(r, i);
+  if (!v) return "";
+  const pillHtml = { addressed: `<span class="pill clear">Addressed</span>`, partly_addressed: `<span class="pill partial">Partly addressed</span>`, still_stands: `<span class="pill crit">Still stands</span>` }[v.verdict];
+  return `<div class="verdict">${pillHtml}<span class="why-now">${esc(v.reason)}</span></div>`;
+}
+
+function itemCard(r, c, i) {
+  const saved = itemState(r, i);
+  const posted = Boolean(saved.posted_url);
+  const verdict = verdictOf(r, i)?.verdict;
+  const spot = itemSpot(r, c, i);
+  if (verdict === "addressed" && !state.expanded.has(`${r.number}:${i}`)) {
+    return `<article class="item addressed" data-item="${i}">
+      <h3><span class="n">${i + 1}</span><span>${esc(c.title)}</span></h3>
+      <div class="dismissed-bar"><span class="pill clear">Addressed</span><button type="button" class="btn" data-expand="${i}">Show</button></div>
+      <p class="addressed-why">${esc(verdictOf(r, i).reason)}</p>
+    </article>`;
+  }
+  if (saved.dismissed_at && !posted) {
+    return `<article class="item dismissed" data-item="${i}">
+      <h3><span class="n">${i + 1}</span><span>${esc(c.title)}</span></h3>
+      <div class="dismissed-bar"><span class="pill muted">Dismissed</span><button type="button" class="btn" data-dismiss="${i}" data-value="false">Restore</button></div>
+    </article>`;
+  }
+  const text = saved.body ?? c.comment;
+  const edited = !posted && saved.body !== undefined && saved.body !== c.comment;
+  const cls = posted ? "posted" : verdict === "addressed" ? "addressed expanded" : verdict === "partly_addressed" ? "partly" : "";
+  return `<article class="item ${cls}" data-item="${i}">
+    <h3><span class="n">${i + 1}</span><span>${esc(c.title)}</span></h3>
+    ${verdictLine(r, i)}
+    <div class="code" id="code-${i}">
+      <div class="code-head"><a href="${commentHref(spot)}" target="_blank" rel="noopener">${esc(spot.file)}:${spot.line}</a>${verdict === "addressed" ? `<button type="button" class="linkbtn" data-collapse="${i}">Hide</button>` : ""}</div>
+      <div class="code-body"><div class="state">Loading code…</div></div>
+    </div>
+    <div class="composer">
+      <label for="body-${i}"><span>${posted ? "Posted comment" : "Comment to post on line " + spot.line}</span>
+        ${edited ? `<button type="button" class="linkbtn" data-reset="${i}">Reset to suggested</button>` : ""}</label>
+      <textarea id="body-${i}" data-body="${i}" ${posted ? "readonly" : ""}>${esc(text)}</textarea>
+      <div class="actions">
+        ${posted
+          ? `<span class="note ok">Posted ${esc(reviewedLabel(saved.posted_at))}</span><a href="${esc(saved.posted_url)}" target="_blank" rel="noopener">View on GitHub</a>`
+          : `<button type="button" class="btn primary" data-post="${i}">Post comment</button><button type="button" class="btn" data-dismiss="${i}" data-value="true">Dismiss</button><span class="note" id="note-${i}"></span>`}
+      </div>
+    </div>
+    ${c.detail ? `<details class="why"><summary>Why it's critical</summary><div class="md">${md(c.detail)}</div></details>` : ""}
+  </article>`;
+}
+
+function renderDetail() {
+  const r = current();
+  if (!r) return;
+  if (state.mode === "changes") return renderChanges(r);
+  $("#filetree").innerHTML = "";
+  const items = r.critical || [];
+  $("#detail").innerHTML = `
+    <section class="card pr-head">
+      <p class="eyebrow"><span>#${r.number}</span><span id="gh-status">${statusPill(state.status[r.number])}</span></p>
+      <h2>${esc(r.title)}</h2>
+      <div class="meta">
+        <span>${esc(r.author_name)} (${esc(r.author_login)})</span>
+        <span>Reviewed ${esc(reviewedLabel(r.reviewed_at))}</span>
+        <span class="mono">${esc((checkedHead(r) || "").slice(0, 9))}</span>
+        <a href="${esc(r.url)}" target="_blank" rel="noopener">Open on GitHub</a>
+      </div>
+      ${ticketPanel(r.linear)}
+      ${r.tldr_md ? `<div class="tldr"><p class="eyebrow">TL;DR</p><div class="md">${md(r.tldr_md)}</div></div>` : ""}
+      <div class="pathbar"><span class="label">Report</span><code id="report-path">${esc(r.report_path)}</code><button type="button" class="btn" data-copy-path>Copy</button></div>
+      ${recheckBlock(r)}
+      <div id="approve-slot">${approveBlock(r)}</div>
+    </section>
+    ${items.length ? `<section class="items" aria-label="Critical items">${items.map((c, i) => itemCard(r, c, i)).join("")}</section>`
+      : `<div class="clear-note"><strong>Nothing critical.</strong> This one looks approvable. The summary below says what was checked.</div>`}
+    ${r.overview_md ? `<section class="card"><p class="eyebrow">${items.length ? "Ticket contract" : "Summary"}</p><div class="md">${md(r.overview_md)}</div></section>` : ""}
+    ${r.also_md ? `<section class="card"><p class="eyebrow">Also</p><div class="md">${md(r.also_md)}</div></section>` : ""}
+    ${(r.dropped || []).length ? `<section class="card dropped"><details><summary>${r.dropped.length} candidates checked and dropped</summary><ul>${r.dropped.map((d) => `<li>${inlineMd(d)}</li>`).join("")}</ul></details></section>` : ""}
+  `;
+  state.renderedKey = renderKey(r);
+  items.forEach((_, i) => loadSnippet(r.number, i));
+  loadStatus(r.number);
+}
+
+const diffKey = (n, path) => `${n}:${path}`;
+const viewedFiles = (r, diff) => new Set(r.desk?.viewed?.head === diff.head ? r.desk.viewed.files || [] : []);
+const fileSize = (f) => f.additions + f.deletions;
+const startsFolded = (f) => f.binary || fileSize(f) > LARGE_DIFF_LINES || GENERATED.some((re) => re.test(f.path));
+
+function openFindings(r, diff) {
+  return (r.critical || []).map((c, i) => ({ i, c, spot: itemSpot(r, c, i) }))
+    .filter(({ i }) => itemIsOpen(r, i))
+    .map((f) => ({ ...f, onLine: f.spot.head === diff.head }));
+}
+
+function isFolded(r, diff, f) {
+  const override = state.fold[diffKey(r.number, f.path)];
+  if (override !== undefined) return override;
+  return viewedFiles(r, diff).has(f.path) || startsFolded(f);
+}
+
+function langFor(path) {
+  if (!window.hljs) return null;
+  const ext = path.split(".").pop().toLowerCase();
+  if (ext === "html" || ext === "txt" && path.includes("/templates/")) return hljs.getLanguage("django") ? "django" : "xml";
+  const lang = LANG_BY_EXT[ext];
+  return lang && hljs.getLanguage(lang) ? lang : null;
+}
+
+function splitHighlighted(html) {
+  const lines = [];
+  const open = [];
+  let line = "";
+  for (const [, tag, close, text] of html.matchAll(/(<span[^>]*>)|(<\/span>)|([^<]+)/g)) {
+    if (tag) { open.push(tag); line += tag; }
+    else if (close) { open.pop(); line += close; }
+    else text.split("\n").forEach((part, i) => {
+      if (i) { lines.push(line + "</span>".repeat(open.length)); line = open.join(""); }
+      line += part;
+    });
+  }
+  lines.push(line + "</span>".repeat(open.length));
+  return lines;
+}
+
+function highlightFile(diff, f) {
+  const key = `${diff.head}:${f.path}`;
+  if (state.hl[key]) return state.hl[key];
+  const lang = langFor(f.path);
+  const paint = (texts) => {
+    if (!lang) return texts.map(esc);
+    try { return splitHighlighted(hljs.highlight(texts.join("\n"), { language: lang, ignoreIllegals: true }).value); }
+    catch (e) { return texts.map(esc); }
+  };
+  return (state.hl[key] = f.hunks.map((h) => {
+    const after = paint(h.lines.filter((l) => l.k !== "del").map((l) => l.t));
+    const before = paint(h.lines.filter((l) => l.k !== "add").map((l) => l.t));
+    let a = 0, b = 0;
+    return addWordDiffs(h.lines, h.lines.map((l) => (l.k === "add" ? after[a++] : l.k === "del" ? before[b++] : (b++, after[a++]))));
+  }));
+}
+
+const WORD_DIFF_MAX_CHARS = 500;
+const WORD_DIFF_MAX_CHANGED = 0.6;
+
+function changedRanges(before, after) {
+  const a = before.match(/\w+|\s+|[^\w\s]/g) || [];
+  const b = after.match(/\w+|\s+|[^\w\s]/g) || [];
+  const dp = Array.from({ length: a.length + 1 }, () => new Uint16Array(b.length + 1));
+  for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--)
+    dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+  const keepA = new Array(a.length).fill(false), keepB = new Array(b.length).fill(false);
+  for (let i = 0, j = 0; i < a.length && j < b.length;) {
+    if (a[i] === b[j]) { keepA[i++] = true; keepB[j++] = true; }
+    else if (dp[i + 1][j] >= dp[i][j + 1]) i++;
+    else j++;
+  }
+  const ranges = (tokens, keep) => {
+    const text = tokens.join("");
+    const out = [];
+    let at = 0;
+    tokens.forEach((t, k) => {
+      if (!keep[k] && t.trim()) {
+        const last = out.at(-1);
+        if (last && !text.slice(last[1], at).trim()) last[1] = at + t.length;
+        else out.push([at, at + t.length]);
+      }
+      at += t.length;
+    });
+    return out;
+  };
+  return { del: ranges(a, keepA), add: ranges(b, keepB) };
+}
+
+function markRanges(html, ranges, cls) {
+  if (!ranges.length) return html;
+  let pos = 0, out = "";
+  const inside = (p) => ranges.some(([s, e]) => p >= s && p < e);
+  for (const [, tag, text] of html.matchAll(/(<[^>]+>)|([^<]+)/g)) {
+    if (tag) { out += tag; continue; }
+    let run = "", runIn = null;
+    const flush = () => { if (run) out += runIn ? `<span class="${cls}">${run}</span>` : run; run = ""; };
+    for (const ch of text.match(/&[#\w]+;|[\s\S]/g)) {
+      const now = inside(pos++);
+      if (now !== runIn) { flush(); runIn = now; }
+      run += ch;
+    }
+    flush();
+  }
+  return out;
+}
+
+function addWordDiffs(lines, painted) {
+  for (let i = 0; i < lines.length;) {
+    if (lines[i].k !== "del") { i++; continue; }
+    const delStart = i;
+    while (i < lines.length && lines[i].k === "del") i++;
+    const addStart = i;
+    while (i < lines.length && lines[i].k === "add") i++;
+    const pairs = Math.min(addStart - delStart, i - addStart);
+    for (let k = 0; k < pairs; k++) {
+      const d = lines[delStart + k].t, a = lines[addStart + k].t;
+      if (d.length > WORD_DIFF_MAX_CHARS || a.length > WORD_DIFF_MAX_CHARS) continue;
+      const { del, add } = changedRanges(d, a);
+      const changed = [...del, ...add].reduce((n, [s, e]) => n + e - s, 0);
+      if (!changed || changed / Math.max(1, d.length + a.length) > WORD_DIFF_MAX_CHANGED) continue;
+      painted[delStart + k] = markRanges(painted[delStart + k], del, "wd-del");
+      painted[addStart + k] = markRanges(painted[addStart + k], add, "wd-add");
+    }
+  }
+  return painted;
+}
+
+const lineComments = (r) => r.desk?.line_comments || [];
+const pendingDrafts = (r) => lineComments(r).filter((c) => c.status === "draft");
+const composerOn = (r, path, hi) => {
+  const c = state.composer;
+  return c && !c.editId && c.n === r.number && c.path === path && c.hunk === hi;
+};
+const inComposerRange = (r, path, hi, li) => composerOn(r, path, hi) && li >= state.composer.startIdx && li <= state.composer.endIdx;
+const sideOf = (l) => (l.k === "del" ? "LEFT" : "RIGHT");
+const lineOf = (l) => (l.k === "del" ? l.o : l.n);
+
+function composerSpot(r) {
+  const c = state.composer;
+  const f = state.diffs[r.number].files.find((x) => x.path === c.path);
+  const lines = f.hunks[c.hunk].lines;
+  const start = lines[c.startIdx], end = lines[c.endIdx];
+  const spot = { path: c.path, head: c.head, side: sideOf(end), line: lineOf(end) };
+  return c.startIdx === c.endIdx ? spot : { ...spot, start_side: sideOf(start), start_line: lineOf(start) };
+}
+const rangeLabel = (c) => (c.start_line ? `Lines ${c.start_side === "LEFT" ? "L" : "R"}${c.start_line} to ${c.side === "LEFT" ? "L" : "R"}${c.line}` : "");
+
+function commentBox(r, c) {
+  if (state.composer?.editId === c.id) return composerHtml(r);
+  const badge = c.status === "draft" ? `<span class="pill partial">Pending</span>` : `<span class="pill clear">Posted</span>`;
+  const actions = c.status === "draft"
+    ? `<button type="button" class="linkbtn" data-lc-edit="${c.id}">Edit</button><button type="button" class="linkbtn" data-lc-delete="${c.id}">Delete</button>`
+    : c.url ? `<a href="${esc(c.url)}" target="_blank" rel="noopener">View on GitHub</a>` : "";
+  return `<div class="lc"><div class="lc-head"><b>You</b>${badge}<span>${esc(reviewedLabel(c.posted_at || c.created_at))}</span>${c.start_line ? `<span class="lc-range">${rangeLabel(c)}</span>` : ""}<span class="spacer"></span>${actions}</div><div class="md">${md(c.body)}</div></div>`;
+}
+
+function composerHtml(r) {
+  const c = state.composer;
+  const drafts = pendingDrafts(r).length;
+  const buttons = c.editId
+    ? `<button type="button" class="btn primary" data-lc-save>Update comment</button>`
+    : `<button type="button" class="btn" data-lc-single>Add single comment</button><button type="button" class="btn primary" data-lc-draft>${drafts ? "Add review comment" : "Start a review"}</button>`;
+  const range = !c.editId && c.startIdx !== c.endIdx ? `<span class="lc-range">Commenting on ${rangeLabel(composerSpot(current())).replace("Lines", "lines")}</span>` : !c.editId ? `<span class="lc-range">Shift-click another line, or drag the +, to comment on a range</span>` : "";
+  return `<div class="lc-composer">${range}<textarea id="lc-text" placeholder="Leave a comment (⌘↵ ${c.editId ? "to update" : drafts ? "adds it to your review" : "starts a review"})">${esc(c.text)}</textarea>
+    <div class="lc-actions"><span class="note" id="lc-note"></span><button type="button" class="btn" data-lc-cancel>Cancel</button>${buttons}</div></div>`;
+}
+
+function threadRow(r, diff, path, side, line, hi, li) {
+  const here = lineComments(r).filter((c) => c.head === diff.head && c.path === path && c.side === side && c.line === line);
+  const open = composerOn(r, path, hi) && state.composer.endIdx === li;
+  if (!here.length && !open) return "";
+  return `<tr class="trow"><td colspan="3"><div class="thread">${here.map((c) => commentBox(r, c)).join("")}${open ? composerHtml(r) : ""}</div></td></tr>`;
+}
+
+function diffRows(r, diff, f, marks) {
+  const painted = highlightFile(diff, f);
+  return f.hunks.map((h, hi) => `<tr class="hh"><td class="ln"></td><td class="ln"></td><td class="cd">${esc(h.header)}</td></tr>` +
+    h.lines.map((l, li) => {
+      const side = sideOf(l);
+      const line = lineOf(l);
+      const hits = l.n !== null ? marks.filter((m) => m.spot.line === l.n) : [];
+      const badge = hits.map((m) => `<button type="button" class="fmark" data-goto-item="${m.i}" title="${esc(m.c.title)}">● ${m.i + 1}</button>`).join("");
+      const sign = l.k === "add" ? "+" : l.k === "del" ? "-" : " ";
+      const cls = [l.k === "ctx" ? "" : l.k, hits.length ? "hit" : "", inComposerRange(r, f.path, hi, li) ? "commenting" : ""].join(" ").trim();
+      return `<tr class="${cls}" data-side="${side}" data-line="${line}" data-hunk="${hi}" data-idx="${li}"><td class="ln">${l.o ?? ""}</td><td class="ln">${l.n ?? ""}</td><td class="cd"><button type="button" class="addc" data-comment title="Comment on this line" aria-label="Comment on line ${line}">+</button><span class="sg">${sign}</span>${painted[hi][li] || " "}${badge}</td></tr>` +
+        threadRow(r, diff, f.path, side, line, hi, li);
+    }).join("")).join("");
+}
+
+function fileBlock(r, diff, f, idx, findings, viewed) {
+  const folded = isFolded(r, diff, f);
+  const here = findings.filter((m) => m.spot.file === f.path);
+  const marks = here.filter((m) => m.onLine);
+  const name = f.status === "renamed" ? `<span class="was">${esc(f.old_path)} → </span>${esc(f.path)}` : esc(f.path);
+  let body = "";
+  if (!folded) {
+    if (f.binary) body = `<div class="state">Binary file, not shown.</div>`;
+    else if (!f.hunks.length) body = `<div class="state">No content changes${f.status === "renamed" ? " (rename only)" : ""}.</div>`;
+    else body = `<table class="diff">${diffRows(r, diff, f, marks)}</table>`;
+  } else if (startsFolded(f) && state.fold[diffKey(r.number, f.path)] === undefined && !viewed.has(f.path) && !f.binary) {
+    body = `<div class="state">${GENERATED.some((re) => re.test(f.path)) ? "Generated or migration file" : `Large diff (${fileSize(f)} lines)`}, collapsed. <button type="button" class="btn" data-fold="${esc(f.path)}">Load diff</button></div>`;
+  }
+  return `<section class="dfile ${folded ? "folded" : ""}" id="df-${idx}" data-path="${esc(f.path)}">
+    <header class="dfh">
+      <button type="button" class="fold" data-fold="${esc(f.path)}" aria-label="${folded ? "Expand" : "Collapse"} file">${folded ? "▸" : "▾"}</button>
+      <span class="path" data-fold="${esc(f.path)}">${name}</span>
+      ${here.length ? `<span class="fcount" title="Open findings in this file">${here.length}</span>` : ""}
+      <span class="add-n">+${f.additions}</span><span class="del-n">−${f.deletions}</span>
+      <label class="${viewed.has(f.path) ? "on" : ""}"><input type="checkbox" data-viewed="${esc(f.path)}" ${viewed.has(f.path) ? "checked" : ""}> Viewed</label>
+    </header>
+    ${body ? `<div class="dbody">${body}</div>` : ""}
+  </section>`;
+}
+
+function buildTree(files) {
+  const root = { dirs: {}, files: [] };
+  files.forEach((f, idx) => {
+    const parts = f.path.split("/");
+    let node = root;
+    parts.slice(0, -1).forEach((p) => { node = node.dirs[p] ??= { dirs: {}, files: [] }; });
+    node.files.push({ f, idx, name: parts.at(-1) });
+  });
+  const squash = (name, node) => {
+    while (!node.files.length && Object.keys(node.dirs).length === 1) {
+      const [child, next] = Object.entries(node.dirs)[0];
+      name = `${name}/${child}`;
+      node = next;
+    }
+    return [name, node];
+  };
+  return { root, squash };
+}
+
+function renderTree(r, diff) {
+  const findings = openFindings(r, diff);
+  const viewed = viewedFiles(r, diff);
+  const q = state.treeFilter.toLowerCase();
+  const shown = diff.files.filter((f) => !q || f.path.toLowerCase().includes(q));
+  const { root, squash } = buildTree(shown);
+  const fileBtn = ({ f, idx, name }) => `<button type="button" class="tfile ${viewed.has(f.path) ? "is-viewed" : ""} ${state.activeFile === f.path ? "active" : ""}" data-goto-file="${idx}" title="${esc(f.path)}">
+      <span class="nm">${esc(name)}</span>${findings.some((m) => m.spot.file === f.path) ? `<span class="fdot" title="Open finding">●</span>` : ""}
+      ${f.status === "added" ? `<span class="fst added">A</span>` : f.status === "deleted" ? `<span class="fst deleted">D</span>` : f.status === "renamed" ? `<span class="fst">R</span>` : ""}${viewed.has(f.path) ? `<span class="fst">✓</span>` : ""}</button>`;
+  const walk = (node) => Object.entries(node.dirs).sort(([a], [b]) => a.localeCompare(b)).map(([name, child]) => {
+    const [label, inner] = squash(name, child);
+    return `<details open><summary>${esc(label)}</summary><div class="tdir">${walk(inner)}</div></details>`;
+  }).join("") + node.files.map(fileBtn).join("");
+  const box = $("#filetree");
+  const hadFocus = document.activeElement?.id === "tree-filter";
+  box.innerHTML = `<input id="tree-filter" type="search" placeholder="Filter files…" value="${esc(state.treeFilter)}" autocomplete="off">
+    ${shown.length ? walk(root) : `<div class="viewed-count">No files match.</div>`}
+    <div class="viewed-count">${[...viewed].filter((p) => diff.files.some((f) => f.path === p)).length} / ${diff.files.length} viewed</div>`;
+  if (hadFocus) { const input = $("#tree-filter"); input.focus(); input.setSelectionRange(input.value.length, input.value.length); }
+}
+
+function reviewPanel(r) {
+  const n = r.number;
+  const event = state.reviewEvent[n] || "COMMENT";
+  const drafts = pendingDrafts(r).length;
+  const opt = (value, label, hint) => `<label><input type="radio" name="rv-event" value="${value}" ${event === value ? "checked" : ""}> ${label}<small>${hint}</small></label>`;
+  return `<div class="rv-panel" role="dialog" aria-label="Finish your review">
+    <h3>Finish your review</h3>
+    <textarea id="rv-body" placeholder="Leave a summary (optional)">${esc(state.reviewBody[n] || "")}</textarea>
+    ${opt("COMMENT", "Comment", "Submit general feedback without explicit approval.")}
+    ${opt("APPROVE", "Approve", "Submit feedback and approve merging these changes.")}
+    ${opt("REQUEST_CHANGES", "Request changes", "Submit feedback that must be addressed before merging.")}
+    <div class="actions"><span class="note" id="rv-note">${drafts ? `${drafts} pending comment${drafts === 1 ? "" : "s"} will be posted.` : ""}</span>
+      <button type="button" class="btn" data-review-toggle>Cancel</button><button type="button" class="btn go" data-review-submit>Submit review</button></div>
+  </div>`;
+}
+
+function changesHead(r, diff) {
+  const adds = diff ? diff.files.reduce((n, f) => n + f.additions, 0) : 0;
+  const dels = diff ? diff.files.reduce((n, f) => n + f.deletions, 0) : 0;
+  const newer = diff && diff.head !== r.head;
+  const drafts = pendingDrafts(r).length;
+  const reviewable = !prStatePill(r);
+  return `<section class="card changes-head" id="changes-head">
+    <div class="line1">
+      <span class="prnav"><button type="button" class="btn" data-drawer title="Show the PR queue (q)">☰ Queue</button><button type="button" class="btn" data-step="-1" title="Previous PR ([)">‹</button><span id="pr-pos"></span><button type="button" class="btn" data-step="1" title="Next PR (])">›</button></span>
+      <span class="mono">#${r.number}</span>${prStatePill(r) || `<span id="gh-status">${statusPill(state.status[r.number])}</span>`}${pill(r)}
+      <span class="rv-wrap"><button type="button" class="btn primary" data-review-toggle ${reviewable ? "" : `disabled title="This PR is ${esc(r.pr_state.toLowerCase())}"`}>Finish review${drafts ? `<span class="cnt">${drafts}</span>` : ""}</button>${state.reviewOpen === r.number && reviewable ? reviewPanel(r) : ""}</span>
+    </div>
+    <h2>${esc(r.title)}</h2>
+    <div class="meta">
+      <span>${esc(r.author_login)}</span>
+      ${diff ? `<span><span class="add-n">+${adds}</span> <span class="del-n">−${dels}</span> · ${diff.files.length} file${diff.files.length === 1 ? "" : "s"}</span>
+      <span class="mono" title="Diffed against ${esc(diff.base)} at ${esc(diff.merge_base.slice(0, 9))}">${esc(diff.base)} ← ${esc(diff.head.slice(0, 9))}</span>
+      ${newer ? `<span class="newer">Newer than the review (${esc(r.head.slice(0, 9))})</span>` : ""}` : ""}
+      <a href="${esc(r.url)}/files" target="_blank" rel="noopener">Open on GitHub</a>
+    </div>
+  </section>`;
+}
+
+function measureHead() {
+  const head = $("#changes-head");
+  if (head) document.documentElement.style.setProperty("--chead", `${head.offsetHeight}px`);
+}
+
+function renderChanges(r) {
+  const diff = state.diffs[r.number];
+  state.renderedKey = renderKey(r);
+  if (diff?.head && r.current_head && diff.head !== r.current_head) return loadDiff(r.number);
+  if (!diff || diff.loading || diff.error) {
+    $("#filetree").innerHTML = diff?.error ? "" : `<div class="viewed-count">Loading files…</div>`;
+    $("#detail").innerHTML = changesHead(r, null) + `<div class="card"><div class="state">${diff?.error ? `Couldn't load the diff: ${esc(diff.error)} <button type="button" class="btn" data-retry-diff>Try again</button>` : `<span class="spin"></span>Loading the diff…`}</div></div>`;
+    if (!diff) loadDiff(r.number);
+    return;
+  }
+  const findings = openFindings(r, diff);
+  const viewed = viewedFiles(r, diff);
+  const offDiff = findings.filter((m) => !m.onLine || !diff.files.some((f) => f.path === m.spot.file));
+  const scroll = window.scrollY;
+  $("#detail").innerHTML = changesHead(r, diff) +
+    (offDiff.length ? `<div class="findings-off">${offDiff.length} open finding${offDiff.length === 1 ? " isn't" : "s aren't"} pinned to a line in this diff${diff.head !== r.head ? " (it was reviewed at an older commit)" : ""}.<button type="button" class="linkbtn" data-mode-to="review">See them in Review</button></div>` : "") +
+    (diff.files.length ? `<div class="changes-files">${diff.files.map((f, idx) => fileBlock(r, diff, f, idx, findings, viewed)).join("")}</div>` : `<div class="card empty">This PR has no file changes.</div>`);
+  renderTree(r, diff);
+  updateRail();
+  measureHead();
+  window.scrollTo(0, scroll);
+  const text = $("#lc-text");
+  if (text && state.composer?.focus) { text.focus({ preventScroll: true }); text.setSelectionRange(text.value.length, text.value.length); state.composer.focus = false; }
+  if (!state.status[r.number] && !prStatePill(r)) loadStatus(r.number);
+}
+
+async function loadDiff(number) {
+  state.diffs[number] = { loading: true };
+  try { state.diffs[number] = await api(`/api/pr/${number}/diff`); }
+  catch (e) { state.diffs[number] = { error: e.message }; }
+  if (state.selected === number && state.mode === "changes") renderDetail();
+}
+
+function setMode(mode) {
+  if (mode === state.mode) return;
+  state.mode = mode;
+  try { localStorage.setItem("desk-mode", mode); } catch (e) {}
+  applyMode();
+  renderDetail();
+  window.scrollTo(0, 0);
+}
+
+function applyMode() {
+  document.body.classList.toggle("mode-changes", state.mode === "changes");
+  if (state.mode !== "changes") document.body.classList.remove("drawer-open");
+  document.querySelectorAll("[data-mode]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.mode === state.mode)));
+  updateRail();
+}
+
+function updateRail() {
+  const rows = visible();
+  const at = rows.findIndex((r) => r.number === state.selected);
+  const pos = $("#pr-pos");
+  if (pos) pos.textContent = at >= 0 ? `${at + 1} of ${rows.length}` : `${rows.length} in queue`;
+}
+
+function stepPr(delta) {
+  const rows = visible();
+  if (!rows.length) return;
+  const at = rows.findIndex((r) => r.number === state.selected);
+  const next = rows[Math.min(rows.length - 1, Math.max(0, at < 0 ? 0 : at + delta))];
+  if (next && next.number !== state.selected) { select(next.number); window.scrollTo(0, 0); }
+}
+
+function stepFile(delta) {
+  const files = [...document.querySelectorAll(".dfile")];
+  if (!files.length) return;
+  const offset = (parseInt(getComputedStyle(document.documentElement).getPropertyValue("--chead")) || 70) + 12;
+  const tops = files.map((el) => el.getBoundingClientRect().top - offset);
+  const target = delta > 0 ? files.find((_, i) => tops[i] > 12) : [...files].reverse().find((_, i) => tops[files.length - 1 - i] < -12);
+  if (target) { target.scrollIntoView({ block: "start" }); markActive(target.dataset.path); }
+}
+
+function markActive(path) {
+  state.activeFile = path;
+  document.querySelectorAll(".tfile").forEach((b) => b.classList.toggle("active", b.title === path));
+}
+
+async function setViewed(r, path, viewed) {
+  const diff = state.diffs[r.number];
+  state.fold[diffKey(r.number, path)] = viewed;
+  try { replaceReview(r.number, await api(`/api/pr/${r.number}/viewed`, { head: diff.head, path, viewed })); }
+  catch (e) { delete state.fold[diffKey(r.number, path)]; alertInline(e.message); }
+  renderDetail();
+  if (viewed) {
+    const el = document.querySelector(`.dfile[data-path="${CSS.escape(path)}"]`);
+    if (el && el.getBoundingClientRect().top < 0) el.scrollIntoView({ block: "start" });
+  }
+}
+
+function alertInline(message) {
+  const head = $("#changes-head .meta");
+  if (head) head.insertAdjacentHTML("beforeend", `<span class="err" style="color:var(--crit)">${esc(message)}</span>`);
+}
+
+function openComposer(tr, extend = false, anchor = null) {
+  const r = current();
+  const diff = state.diffs[r.number];
+  const path = tr.closest(".dfile").dataset.path;
+  const hunk = Number(tr.dataset.hunk);
+  const idx = Number(tr.dataset.idx);
+  const c = state.composer;
+  if (extend && composerOn(r, path, hunk)) {
+    Object.assign(c, { startIdx: Math.min(c.anchorIdx, idx), endIdx: Math.max(c.anchorIdx, idx), focus: true });
+    return renderDetail();
+  }
+  if (c?.text?.trim() && !inComposerRange(r, path, hunk, idx)) return $("#lc-text")?.focus();
+  const from = anchor ?? idx;
+  state.composer = { n: r.number, path, hunk, anchorIdx: from, startIdx: Math.min(from, idx), endIdx: Math.max(from, idx), head: diff.head, text: c?.text || "", focus: true };
+  renderDetail();
+}
+
+let rangeDrag = null;
+document.addEventListener("mousedown", (e) => {
+  if (e.shiftKey && e.target.closest("table.diff tr[data-idx]")) e.preventDefault();
+  const plus = e.target.closest("table.diff .addc");
+  if (!plus || e.button !== 0) return;
+  const tr = plus.closest("tr");
+  rangeDrag = { file: tr.closest(".dfile"), hunk: tr.dataset.hunk, idx: Number(tr.dataset.idx), last: Number(tr.dataset.idx) };
+  document.body.classList.add("dragging-range");
+  e.preventDefault();
+});
+document.addEventListener("mouseover", (e) => {
+  if (!rangeDrag) return;
+  const tr = e.target.closest("table.diff tr[data-idx]");
+  if (!tr || tr.closest(".dfile") !== rangeDrag.file || tr.dataset.hunk !== rangeDrag.hunk) return;
+  const lo = Math.min(rangeDrag.idx, Number(tr.dataset.idx)), hi = Math.max(rangeDrag.idx, Number(tr.dataset.idx));
+  rangeDrag.last = Number(tr.dataset.idx);
+  rangeDrag.file.querySelectorAll(`tr[data-hunk="${rangeDrag.hunk}"]`).forEach((row) => row.classList.toggle("commenting", Number(row.dataset.idx) >= lo && Number(row.dataset.idx) <= hi));
+});
+document.addEventListener("mouseup", (e) => {
+  if (!rangeDrag) return;
+  const drag = rangeDrag;
+  rangeDrag = null;
+  document.body.classList.remove("dragging-range");
+  if (drag.last === drag.idx) return;
+  const end = drag.file.querySelector(`tr[data-hunk="${drag.hunk}"][data-idx="${drag.last}"]`);
+  if (end) { state.suppressClick = true; openComposer(end, false, drag.idx); }
+});
+
+function composerNote(message) {
+  const note = $("#lc-note");
+  if (note) { note.className = "note err"; note.textContent = message; }
+}
+
+async function saveComposer(kind, button) {
+  const r = current();
+  const c = state.composer;
+  const body = ($("#lc-text")?.value || "").trim();
+  if (!body) return composerNote("Write a comment first.");
+  if (button) button.disabled = true;
+  try {
+    const payload = kind === "edit" ? { id: c.editId, body } : { ...composerSpot(r), body };
+    replaceReview(r.number, await api(`/api/pr/${r.number}/${kind === "single" ? "comment" : "drafts"}`, payload));
+    state.composer = null;
+    renderDetail();
+  } catch (e) {
+    if (button) { button.disabled = false; if (kind === "single") button.textContent = "Add single comment"; }
+    composerNote(e.message);
+  }
+}
+
+async function submitReview(button) {
+  const r = current();
+  const note = $("#rv-note");
+  button.disabled = true;
+  button.textContent = "Submitting…";
+  try {
+    replaceReview(r.number, await api(`/api/pr/${r.number}/review`, { event: state.reviewEvent[r.number] || "COMMENT", body: (state.reviewBody[r.number] || "").trim() }));
+    state.reviewOpen = null;
+    delete state.reviewBody[r.number];
+    delete state.reviewEvent[r.number];
+    delete state.status[r.number];
+    renderQueue();
+    renderTally();
+    renderDetail();
+  } catch (e) {
+    button.disabled = false;
+    button.textContent = "Submit review";
+    note.className = "note err";
+    note.textContent = e.message.includes("Can not approve your own") ? "GitHub doesn't let you approve your own PR." : e.message;
+  }
+}
+
+async function handleChangesClick(e) {
+  if (e.target.closest("[data-review-toggle]")) {
+    const r = current();
+    state.reviewOpen = state.reviewOpen === r.number ? null : r.number;
+    renderDetail();
+    if (state.reviewOpen) $("#rv-body")?.focus({ preventScroll: true });
+    return true;
+  }
+  const submit = e.target.closest("[data-review-submit]");
+  if (submit) { arm(submit, "Submit to GitHub?", () => submitReview(submit)); return true; }
+  if (e.target.closest("[data-lc-cancel]")) { state.composer = null; renderDetail(); return true; }
+  const single = e.target.closest("[data-lc-single]");
+  if (single) { arm(single, "Post to GitHub?", () => { single.textContent = "Posting…"; return saveComposer("single", single); }); return true; }
+  const draft = e.target.closest("[data-lc-draft]");
+  if (draft) { saveComposer("draft", draft); return true; }
+  const save = e.target.closest("[data-lc-save]");
+  if (save) { saveComposer("edit", save); return true; }
+  const edit = e.target.closest("[data-lc-edit]");
+  if (edit) {
+    const r = current();
+    const c = lineComments(r).find((x) => x.id === edit.dataset.lcEdit);
+    state.composer = { n: r.number, editId: c.id, path: c.path, head: c.head, text: c.body, focus: true };
+    renderDetail();
+    return true;
+  }
+  const del = e.target.closest("[data-lc-delete]");
+  if (del) {
+    arm(del, "Delete?", async () => {
+      const r = current();
+      try { replaceReview(r.number, await api(`/api/pr/${r.number}/drafts`, { id: del.dataset.lcDelete, delete: true })); renderDetail(); }
+      catch (err) { alertInline(err.message); }
+    });
+    return true;
+  }
+  const row = e.target.closest("table.diff tr[data-line]");
+  if (state.suppressClick) { state.suppressClick = false; return true; }
+  if (row && !e.target.closest("a, .fmark") && (e.shiftKey || !String(getSelection()))) { if (e.shiftKey) getSelection().removeAllRanges(); openComposer(row, e.shiftKey); return true; }
+  return false;
+}
+
+async function loadSnippet(number, i) {
+  const box = document.querySelector(`#code-${i} .code-body`);
+  try {
+    const s = await api(`/api/pr/${number}/snippet?i=${i}`);
+    if (state.selected !== number || !box.isConnected) return;
+    box.innerHTML = `<table>${s.lines.map((l) => `<tr class="${l.n === s.target ? "hit" : ""}"><td class="ln">${l.n}</td><td class="src">${esc(l.text) || " "}</td></tr>`).join("")}</table>`;
+  } catch (e) {
+    if (box.isConnected) box.innerHTML = `<div class="state">Couldn't load the code: ${esc(e.message)}</div>`;
+  }
+}
+
+async function loadStatus(number) {
+  try { state.status[number] = await api(`/api/pr/${number}/status`); }
+  catch (e) { state.status[number] = { error: e.message }; }
+  if (state.selected !== number) return;
+  const slot = $("#gh-status");
+  if (slot) slot.innerHTML = statusPill(state.status[number]);
+  const r = current();
+  if (r && $("#approve-slot") && !$("#approve-note")?.value) $("#approve-slot").innerHTML = approveBlock(r);
+  renderQueue();
+  renderTally();
+}
+
+const renderKey = (r) => JSON.stringify([state.mode, r.head, r.reviewed_at, r.critical_count, r.linear, r.desk, r.recheck, r.recheck_job, r.current_head, r.pr_state, [...state.expanded]]);
+
+function select(number) {
+  state.selected = number;
+  state.activeFile = null;
+  document.body.classList.remove("drawer-open");
+  try { history.replaceState(null, "", `#pr${number}`); } catch (e) {}
+  renderQueue();
+  updateRail();
+  renderDetail();
+  if (window.matchMedia("(max-width: 860px)").matches) $("#detail").scrollIntoView({ block: "start" });
+}
+
+function replaceReview(number, desk) {
+  const r = state.reviews.find((x) => x.number === number);
+  if (r) r.desk = desk;
+}
+
+function arm(button, armedLabel, run) {
+  if (button.dataset.armed) {
+    delete button.dataset.armed;
+    button.classList.remove("arming");
+    return run();
+  }
+  const label = button.textContent;
+  button.dataset.armed = "1";
+  button.classList.add("arming");
+  button.textContent = armedLabel;
+  setTimeout(() => {
+    if (!button.dataset.armed) return;
+    delete button.dataset.armed;
+    button.classList.remove("arming");
+    button.textContent = label;
+  }, ARM_MS);
+}
+
+const saveTimers = {};
+function scheduleSave(i, text) {
+  const r = current();
+  clearTimeout(saveTimers[i]);
+  saveTimers[i] = setTimeout(async () => {
+    const note = $(`#note-${i}`);
+    try {
+      replaceReview(r.number, await api(`/api/pr/${r.number}/items/${i}`, { body: text }));
+      state.renderedKey = renderKey(current());
+      if (note) { note.className = "note"; note.textContent = "Edit saved"; }
+    } catch (e) {
+      if (note) { note.className = "note err"; note.textContent = e.message; }
+    }
+  }, 600);
+}
+
+document.addEventListener("change", (e) => {
+  if (e.target.name === "rv-event") { state.reviewEvent[state.selected] = e.target.value; return; }
+  const box = e.target.closest("[data-viewed]");
+  if (box) setViewed(current(), box.dataset.viewed, box.checked);
+});
+
+document.addEventListener("keydown", (e) => {
+  if (e.target.id === "lc-text" && (e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); return saveComposer(state.composer?.editId ? "edit" : "draft"); }
+  if (e.target.id === "lc-text" && e.key === "Escape" && !e.target.value.trim()) { state.composer = null; return renderDetail(); }
+  if (e.key === "Escape" && state.reviewOpen && !(e.target instanceof Element && e.target.closest("textarea"))) { state.reviewOpen = null; return renderDetail(); }
+  if (e.metaKey || e.ctrlKey || e.altKey || (e.target instanceof Element && e.target.closest("input, textarea, select, [contenteditable]"))) {
+    if (e.key === "Escape" && e.target.id === "tree-filter") e.target.blur();
+    return;
+  }
+  const changes = state.mode === "changes";
+  if (e.key === "c") setMode(changes ? "review" : "changes");
+  else if (e.key === "Escape") document.body.classList.remove("drawer-open");
+  else if (changes && e.key === "q") document.body.classList.toggle("drawer-open");
+  else if (changes && e.key === "]") stepPr(1);
+  else if (changes && e.key === "[") stepPr(-1);
+  else if (changes && e.key === "j") stepFile(1);
+  else if (changes && e.key === "k") stepFile(-1);
+  else if (changes && e.key === "/") { e.preventDefault(); $("#tree-filter")?.focus(); }
+  else return;
+});
+
+window.addEventListener("resize", measureHead);
+
+document.addEventListener("input", (e) => {
+  if (e.target.id === "lc-text" && state.composer) { state.composer.text = e.target.value; return; }
+  if (e.target.id === "rv-body") { state.reviewBody[state.selected] = e.target.value; return; }
+  if (e.target.id === "tree-filter") {
+    state.treeFilter = e.target.value;
+    const r = current();
+    if (r && state.diffs[r.number]?.files) renderTree(r, state.diffs[r.number]);
+    return;
+  }
+  const ta = e.target.closest("[data-body]");
+  if (ta) scheduleSave(ta.dataset.body, ta.value);
+});
+
+document.addEventListener("click", async (e) => {
+  if (state.mode === "changes" && e.target.closest("#detail") && await handleChangesClick(e)) return;
+  const modeBtn = e.target.closest("[data-mode], [data-mode-to]");
+  if (modeBtn) return setMode(modeBtn.dataset.mode || modeBtn.dataset.modeTo);
+  if (e.target.closest("[data-drawer]")) return document.body.classList.toggle("drawer-open");
+  if (e.target.closest("[data-drawer-close]")) return document.body.classList.remove("drawer-open");
+  const stepBtn = e.target.closest("[data-step]");
+  if (stepBtn) return stepPr(Number(stepBtn.dataset.step));
+  if (e.target.closest("[data-retry-diff]")) { delete state.diffs[state.selected]; return renderDetail(); }
+  const gotoItem = e.target.closest("[data-goto-item]");
+  if (gotoItem) {
+    setMode("review");
+    return document.querySelector(`[data-item="${gotoItem.dataset.gotoItem}"]`)?.scrollIntoView({ block: "start", behavior: "smooth" });
+  }
+  const gotoFile = e.target.closest("[data-goto-file]");
+  if (gotoFile) {
+    const r = current();
+    const f = state.diffs[r.number].files[Number(gotoFile.dataset.gotoFile)];
+    if (isFolded(r, state.diffs[r.number], f)) { state.fold[diffKey(r.number, f.path)] = false; renderDetail(); }
+    $(`#df-${gotoFile.dataset.gotoFile}`)?.scrollIntoView({ block: "start" });
+    return markActive(f.path);
+  }
+  if (e.target.closest("[data-viewed]") || e.target.closest(".dfh label")) return;
+  const foldBtn = e.target.closest("[data-fold]");
+  if (foldBtn) {
+    const r = current();
+    const diff = state.diffs[r.number];
+    const f = diff.files.find((x) => x.path === foldBtn.dataset.fold);
+    state.fold[diffKey(r.number, f.path)] = !isFolded(r, diff, f);
+    return renderDetail();
+  }
+  const row = e.target.closest(".row");
+  if (row) return select(Number(row.dataset.pr));
+
+  const filterBtn = e.target.closest("[data-filter]");
+  if (filterBtn) {
+    state.filter = filterBtn.dataset.filter;
+    document.querySelectorAll("[data-filter]").forEach((b) => b.setAttribute("aria-pressed", String(b === filterBtn)));
+    try { localStorage.setItem("desk-filter", state.filter); } catch (err) {}
+    return renderQueue();
+  }
+
+  if (e.target.closest("[data-copy-path]")) {
+    const btn = e.target.closest("[data-copy-path]");
+    try { await navigator.clipboard.writeText($("#report-path").textContent); btn.textContent = "Copied"; btn.classList.add("done"); }
+    catch (err) { const range = document.createRange(); range.selectNodeContents($("#report-path")); getSelection().removeAllRanges(); getSelection().addRange(range); btn.textContent = "Press ⌘C"; }
+    return setTimeout(() => { btn.textContent = "Copy"; btn.classList.remove("done"); }, 1600);
+  }
+
+  const reset = e.target.closest("[data-reset]");
+  if (reset) {
+    const i = reset.dataset.reset;
+    const r = current();
+    const ta = $(`#body-${i}`);
+    ta.value = r.critical[i].comment;
+    scheduleSave(i, ta.value);
+    return reset.remove();
+  }
+
+  const expand = e.target.closest("[data-expand], [data-collapse]");
+  if (expand) {
+    const key = `${state.selected}:${expand.dataset.expand ?? expand.dataset.collapse}`;
+    if (expand.dataset.expand !== undefined) state.expanded.add(key); else state.expanded.delete(key);
+    return renderDetail();
+  }
+
+  const recheckBtn = e.target.closest("[data-recheck]");
+  if (recheckBtn) {
+    const r = current();
+    recheckBtn.disabled = true;
+    try {
+      r.recheck_job = await api(`/api/pr/${r.number}/recheck`, {});
+    } catch (err) {
+      r.recheck_job = { running: false, error: err.message };
+    }
+    renderQueue();
+    renderDetail();
+    return scheduleRecheckPoll();
+  }
+
+  if (e.target.closest("#watch-now")) {
+    const btn = $("#watch-now");
+    btn.disabled = true;
+    try { renderWatcher(await api("/api/watcher/run", {})); } catch (err) { btn.disabled = false; $("#watch-text").textContent = err.message; }
+    return;
+  }
+
+  const dismissBtn = e.target.closest("[data-dismiss]");
+  if (dismissBtn) {
+    const r = current();
+    const i = dismissBtn.dataset.dismiss;
+    dismissBtn.disabled = true;
+    try {
+      replaceReview(r.number, await api(`/api/pr/${r.number}/items/${i}/dismiss`, { dismissed: dismissBtn.dataset.value === "true" }));
+      renderQueue();
+      renderTally();
+      renderDetail();
+    } catch (err) {
+      dismissBtn.disabled = false;
+      const note = $(`#note-${i}`);
+      if (note) { note.className = "note err"; note.textContent = err.message; }
+    }
+    return;
+  }
+
+  const postBtn = e.target.closest("[data-post]");
+  if (postBtn) {
+    const i = postBtn.dataset.post;
+    return arm(postBtn, "Post to GitHub?", async () => {
+      const r = current();
+      const note = $(`#note-${i}`);
+      const text = $(`#body-${i}`).value.trim();
+      clearTimeout(saveTimers[i]);
+      postBtn.disabled = true;
+      postBtn.textContent = "Posting…";
+      try {
+        replaceReview(r.number, await api(`/api/pr/${r.number}/items/${i}/post`, { body: text }));
+        renderDetail();
+      } catch (err) {
+        postBtn.disabled = false;
+        postBtn.textContent = "Post comment";
+        note.className = "note err";
+        note.textContent = err.message.includes("pull_request_review_thread.line")
+          ? "GitHub only takes comments on lines this PR changed. Copy the comment and post it on the nearest changed line instead."
+          : err.message;
+      }
+    });
+  }
+
+  const approveBtn = e.target.closest("[data-approve]");
+  if (approveBtn) {
+    return arm(approveBtn, `Approve #${state.selected}?`, async () => {
+      const r = current();
+      const msg = $("#approve-msg");
+      approveBtn.disabled = true;
+      approveBtn.textContent = "Approving…";
+      try {
+        replaceReview(r.number, await api(`/api/pr/${r.number}/approve`, { body: $("#approve-note").value.trim() }));
+        delete state.status[r.number];
+        renderQueue();
+        renderTally();
+        renderDetail();
+      } catch (err) {
+        approveBtn.disabled = false;
+        approveBtn.textContent = "Approve PR";
+        msg.className = "note err";
+        msg.textContent = err.message;
+      }
+    });
+  }
+});
+
+const clock = (iso) => { const d = new Date(iso); return isNaN(d) ? "" : d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }); };
+
+function renderWatcher(w) {
+  const bar = $("#watchbar");
+  const text = $("#watch-text");
+  const btn = $("#watch-now");
+  bar.className = "watchbar";
+  let line;
+  if (!w) { bar.classList.add("failed"); line = "Can't reach the watcher."; }
+  else if (w.running) { bar.classList.add("running"); line = `Checking ${CONFIG.watch_channel} now (started ${clock(w.running_since)})…`; }
+  else {
+    const last = w.last_checked ? `Last checked ${CONFIG.watch_channel} at ${clock(w.last_checked)}` : `Hasn't checked ${CONFIG.watch_channel} yet`;
+    if (w.paused) { bar.classList.add("paused"); line = `${last} · Paused ${w.paused === "outside working hours" ? "outside working hours (Mon–Fri, 9–6)" : "while the desk is closed"}`; }
+    else line = `${last} · Next check around ${clock(w.next_due)}`;
+    if (w.last_exit && w.last_exit !== 0) bar.classList.add("failed");
+  }
+  text.textContent = line;
+  btn.disabled = Boolean(w?.running);
+  const old = bar.querySelector(".result");
+  if (old) old.remove();
+  if (w?.last_result && !w.running) {
+    const res = document.createElement("span");
+    res.className = "result";
+    res.textContent = `Last run: ${w.last_result}`;
+    bar.appendChild(res);
+  }
+}
+
+async function loadWatcher() {
+  try { renderWatcher(await api("/api/watcher")); } catch (e) { renderWatcher(null); }
+}
+
+let recheckPoll = null;
+function scheduleRecheckPoll() {
+  clearTimeout(recheckPoll);
+  if (state.reviews.some(rechecking)) recheckPoll = setTimeout(() => refresh().then(scheduleRecheckPoll), RECHECK_POLL_MS);
+}
+
+async function refresh() {
+  let reviews;
+  try { reviews = await api("/api/reviews"); }
+  catch (e) { $("#tally").innerHTML = `<span>Can't reach the desk server. Is it running?</span>`; return; }
+  state.reviews = reviews;
+  renderTally();
+  const fromHash = Number((location.hash.match(/^#pr(\d+)$/) || [])[1]);
+  if (!reviews.some((r) => r.number === state.selected)) {
+    state.selected = reviews.some((r) => r.number === fromHash) ? fromHash : reviews[0]?.number ?? null;
+    state.renderedKey = null;
+  }
+  renderQueue();
+  updateRail();
+  const r = current();
+  const typing = document.activeElement && document.activeElement.matches("textarea, input");
+  if (r && renderKey(r) !== state.renderedKey && !typing) renderDetail();
+}
+
+(function start() {
+  document.querySelectorAll(".watch-channel").forEach((el) => { el.textContent = CONFIG.watch_channel; });
+  try { if (localStorage.getItem("desk-mode") === "changes") state.mode = "changes"; } catch (e) {}
+  applyMode();
+  try {
+    const saved = localStorage.getItem("desk-filter");
+    if (saved) {
+      state.filter = saved;
+      document.querySelectorAll("[data-filter]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.filter === saved)));
+    }
+  } catch (e) {}
+  refresh().then(scheduleRecheckPoll);
+  loadWatcher();
+  setInterval(() => { refresh(); loadWatcher(); }, POLL_MS);
+})();
+</script>
+</body>
+</html>
