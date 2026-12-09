@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import datetime
 import json
 import re
@@ -13,6 +14,9 @@ import time
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+
+import flow
+import runner
 
 HOST, PORT = "127.0.0.1", 47821
 APP_DIR = Path(__file__).resolve().parent
@@ -26,7 +30,15 @@ REVIEWS = Path(CONFIG.get("reviews_dir", "~/.claude/pr-reviews")).expanduser()
 DESK_DOCS = REVIEWS / "desk"
 WATCH_STATE = REVIEWS / "state.json"
 WATCHER_LOG = APP_DIR / "watcher.log"
-CLAUDE_BIN = Path.home() / ".local/bin/claude"
+CLAUDE_BIN = Path(CONFIG.get("claude_bin", "~/.local/bin/claude")).expanduser()
+RUNNER = CONFIG.get("runner", "flow")
+RUNNERS = ("flow", "pr-watch")
+FLOW_DIR = APP_DIR / "flow"
+STARTER_DIR = APP_DIR / "flow.starter"
+USER_SKILLS = Path.home() / ".claude/skills"
+MAX_BODY_BYTES = 64_000
+MAX_STEP_INSTRUCTIONS_CHARS = 64_000
+MAX_STEP_BODY_BYTES = MAX_STEP_INSTRUCTIONS_CHARS * 12 + MAX_BODY_BYTES
 SNIPPET_CONTEXT_LINES = 4
 MAX_COMMENT_CHARS = 4000
 STATUS_CACHE_SECONDS = 60
@@ -68,6 +80,11 @@ STATIC = {
     "/icon-512.png": ("icon-512.png", "image/png"),
 }
 ROUTE = re.compile(r"^/api/pr/(\d+)/(snippet|status|approve|recheck|diff|viewed|drafts|comment|review|items/(\d+)(/post|/dismiss)?)$")
+STEP_ROUTE = re.compile(r"^/api/flow/steps/(.*)$")
+LOG_ROUTE = re.compile(r"^/api/logs/(.*)$")
+LOG_FILE = re.compile(r"^(try-)?\d+(\.[a-z0-9-]+)?\.(log|md)$")
+STEP_FILE = re.compile(r"^\d\d-[a-z0-9-]+\.md$")
+DAY_NAMES = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 HUNK_HEADER = re.compile(r"^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 DIFF_GIT_LINE = re.compile(r"^diff --git a/(.*) b/(.*)$")
 
@@ -645,6 +662,76 @@ class Rechecks:
 RECHECKS = Rechecks()
 
 
+def runner_config() -> runner.RunnerConfig:
+    return runner.RunnerConfig(
+        repo=REPO,
+        checkout=REPO_CHECKOUT,
+        reviews=REVIEWS,
+        claude_bin=CLAUDE_BIN,
+        linear_workspace=LINEAR_WORKSPACE,
+        my_login=github_login,
+    )
+
+
+def runner_calls() -> runner.Calls:
+    return runner.Calls.default(CLAUDE_BIN)
+
+
+def runnable_find_step() -> flow.Step | None:
+    loaded = flow.load_flow(FLOW_DIR)
+    return None if flow.runnable_problem(loaded) else loaded.steps[0]
+
+
+def _valid_hours(hours) -> dict | None:
+    if not isinstance(hours, dict) or not isinstance(hours.get("days"), list):
+        return None
+    days, start, end = hours["days"], hours.get("start"), hours.get("end")
+    numbers = [days, [start, end]]
+    if not all(isinstance(n, int) and not isinstance(n, bool) for group in numbers for n in group):
+        return None
+    if not all(1 <= d <= 7 for d in days) or not 0 <= start <= end <= 23:
+        return None
+    return {"days": sorted(set(days)), "start": start, "end": end}
+
+
+def working_hours(find_step: flow.Step | None) -> dict:
+    """ISO weekdays and an inclusive hour range; the flow's Find step decides them unless running pr-watch."""
+    if RUNNER != "flow":
+        return {"days": [d + 1 for d in WORKDAYS], "start": WORK_HOURS.start, "end": WORK_HOURS.stop - 1}
+    hours = _valid_hours(find_step.settings.get("hours")) if find_step else None
+    return hours or _valid_hours(flow.DEFAULTS["find"]["hours"])
+
+
+def hours_label(hours: dict) -> str:
+    runs: list[list[int]] = []
+    for day in sorted(set(hours["days"])):
+        if runs and day == runs[-1][1] + 1:
+            runs[-1][1] = day
+        else:
+            runs.append([day, day])
+    days = [DAY_NAMES[a - 1] if a == b else f"{DAY_NAMES[a - 1]}–{DAY_NAMES[b - 1]}" for a, b in runs] or ["No days"]
+    return ", ".join(days + [f"{hours['start']}–{hours['end']}"])
+
+
+def source_label(find_step: flow.Step | None) -> str:
+    if RUNNER != "flow":
+        return WATCH_CHANNEL
+    return runner.source_label(find_step) if find_step else "review requests"
+
+
+def recent_step_failures() -> list:
+    return runner.visible_step_failures(runner.load_state(REVIEWS))
+
+
+def step_log(name: str) -> bytes:
+    if not LOG_FILE.match(name):
+        raise DeskError(HTTPStatus.NOT_FOUND, "no such log")
+    path = runner.log_dir(REVIEWS) / name
+    if not path.is_file():
+        raise DeskError(HTTPStatus.NOT_FOUND, "no such log")
+    return path.read_bytes()
+
+
 class Watcher:
     """Runs one headless pr-watch tick every interval while the desk is open during working hours."""
 
@@ -664,9 +751,10 @@ class Watcher:
         return time.time() - self.app_seen_at < APP_OPEN_WINDOW_SECONDS
 
     @staticmethod
-    def in_working_hours(moment: datetime.datetime | None = None) -> bool:
+    def in_working_hours(moment: datetime.datetime | None = None, hours: dict | None = None) -> bool:
         moment = moment or datetime.datetime.now()
-        return moment.weekday() in WORKDAYS and moment.hour in WORK_HOURS
+        hours = hours or working_hours(runnable_find_step() if RUNNER == "flow" else None)
+        return moment.isoweekday() in hours["days"] and hours["start"] <= moment.hour <= hours["end"]
 
     @staticmethod
     def last_tick_from_state() -> float | None:
@@ -684,8 +772,8 @@ class Watcher:
         last = self.last_tick()
         return (last or 0) + WATCH_INTERVAL_SECONDS
 
-    def paused_reason(self) -> str:
-        if not self.in_working_hours():
+    def paused_reason(self, hours: dict | None = None) -> str:
+        if not self.in_working_hours(hours=hours):
             return "outside working hours"
         if not self.app_is_open():
             return "desk closed"
@@ -693,6 +781,8 @@ class Watcher:
 
     def snapshot(self) -> dict:
         iso = lambda t: datetime.datetime.fromtimestamp(t).astimezone().isoformat(timespec="seconds") if t else None
+        find_step = runnable_find_step() if RUNNER == "flow" else None
+        hours = working_hours(find_step)
         return {
             "running": self.running_since is not None,
             "running_since": iso(self.running_since),
@@ -701,8 +791,11 @@ class Watcher:
             "last_result": self.last_result,
             "last_exit": self.last_exit,
             "next_due": iso(self.next_due()),
-            "paused": self.paused_reason(),
+            "paused": self.paused_reason(hours),
             "interval_minutes": WATCH_INTERVAL_SECONDS // 60,
+            "source_label": source_label(find_step),
+            "hours_label": hours_label(hours),
+            "step_failures": recent_step_failures(),
         }
 
     def start(self, manual: bool = False) -> bool:
@@ -718,9 +811,12 @@ class Watcher:
     def _tick(self) -> None:
         args = [str(CLAUDE_BIN), "-p", WATCH_PROMPT, "--permission-mode", "auto"]
         with WATCHER_LOG.open("a") as log:
-            log.write(f"\n===== {_now_iso()} tick start\n")
+            log.write(f"\n===== {_now_iso()} tick start ({RUNNER})\n")
             log.flush()
             try:
+                if RUNNER == "flow":
+                    self._tick_flow(log)
+                    return
                 result = subprocess.run(
                     args,
                     cwd=REPO_CHECKOUT,
@@ -745,6 +841,15 @@ class Watcher:
                 self.last_finished = time.time()
                 self.running_since = None
 
+    def _tick_flow(self, log) -> None:
+        try:
+            line = runner.tick(runner_config(), runner_calls(), FLOW_DIR, datetime.datetime.now().astimezone())
+        except Exception as e:  # a crashed tick is reported in the watch bar, not left running
+            self.last_result, self.last_exit = f"flow: tick crashed ({e!r})", -1
+        else:
+            self.last_result, self.last_exit = line, 1 if line.startswith("flow: not run") else 0
+        log.write(self.last_result + "\n")
+
     def loop(self) -> None:
         while True:
             try:
@@ -755,6 +860,80 @@ class Watcher:
 
 
 WATCHER = Watcher()
+
+
+def _edited_at() -> str | None:
+    mtimes = [p.stat().st_mtime for p in FLOW_DIR.glob("*.md")] if FLOW_DIR.is_dir() else []
+    return datetime.datetime.fromtimestamp(max(mtimes)).astimezone().isoformat(timespec="seconds") if mtimes else None
+
+
+def flow_payload(loaded: flow.Flow | None = None) -> dict:
+    loaded = loaded or flow.load_flow(FLOW_DIR)
+    return {
+        "steps": [dataclasses.asdict(step) for step in loaded.steps],
+        "errors": loaded.errors,
+        "problem": flow.runnable_problem(loaded),
+        "contracts": runner.contracts(),
+        "edited_at": _edited_at(),
+    }
+
+
+def _step_file(file: str) -> str:
+    if not STEP_FILE.match(file):
+        raise DeskError(HTTPStatus.BAD_REQUEST, f"not a step file name: {file[:80]}")
+    return file
+
+
+def _try_number(data: dict) -> int:
+    number = data.get("number")
+    if isinstance(number, str) and number.strip().isdigit():
+        number = int(number)
+    if not isinstance(number, int) or isinstance(number, bool) or number <= 0:
+        raise DeskError(HTTPStatus.BAD_REQUEST, "give a PR number")
+    return number
+
+
+def flow_get(path: str):
+    if path == "/api/flow":
+        return flow_payload()
+    if path == "/api/skills":
+        return flow.list_skills([USER_SKILLS, REPO_CHECKOUT / ".claude/skills"])
+    if path == "/api/flow/try":
+        return runner.TRIAL.status()
+    return None
+
+
+def flow_post(path: str, data: dict):
+    match = STEP_ROUTE.match(path)
+    if match:
+        instructions = data.get("instructions")
+        if isinstance(instructions, str) and len(instructions) > MAX_STEP_INSTRUCTIONS_CHARS:
+            raise DeskError(HTTPStatus.BAD_REQUEST, f"keep the instructions under {MAX_STEP_INSTRUCTIONS_CHARS} characters")
+        return dataclasses.asdict(flow.save_step(FLOW_DIR, _step_file(match.group(1)), data))
+    if path == "/api/flow/add":
+        return dataclasses.asdict(flow.add_custom_step(FLOW_DIR))
+    if path == "/api/flow/delete":
+        file = str(data.get("file", ""))
+        flow.delete_step(FLOW_DIR, file)
+        return {"deleted": file}
+    if path == "/api/flow/order":
+        files = data.get("files")
+        if not isinstance(files, list) or not all(isinstance(f, str) for f in files):
+            raise DeskError(HTTPStatus.BAD_REQUEST, "files must be a list of step file names")
+        return flow_payload(flow.reorder(FLOW_DIR, files))
+    if path == "/api/flow/reset":
+        return {"backup": str(flow.reset_to_starter(FLOW_DIR, STARTER_DIR))}
+    if path == "/api/flow/open":
+        subprocess.run(["open", str(FLOW_DIR)], check=False, capture_output=True, timeout=10)
+        return {"opened": True}
+    if path == "/api/flow/try":
+        return runner.TRIAL.start(runner_config(), runner_calls(), FLOW_DIR, _try_number(data))
+    if path == "/api/flow/try/keep":
+        return runner.TRIAL.keep(runner_config(), FLOW_DIR)
+    if path == "/api/flow/try/discard":
+        runner.TRIAL.discard()
+        return runner.TRIAL.status()
+    return None
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -805,6 +984,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(HTTPStatus.OK, {"token": SESSION_TOKEN})
             if path == "/api/watcher":
                 return self._json(HTTPStatus.OK, WATCHER.snapshot())
+            log_match = LOG_ROUTE.match(path)
+            if log_match:
+                return self._send(HTTPStatus.OK, step_log(log_match.group(1)), "text/plain; charset=utf-8")
+            if path == "/api/skills" or path.startswith("/api/flow"):
+                result = flow_get(path)
+                if result is None:
+                    return self._send(HTTPStatus.NOT_FOUND, b"not found", "text/plain")
+                return self._json(HTTPStatus.OK, result)
             match = ROUTE.match(path)
             if match and match.group(2) == "snippet":
                 index = int(dict(p.split("=", 1) for p in query.split("&") if "=" in p).get("i", "-1"))
@@ -816,6 +1003,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(HTTPStatus.NOT_FOUND, b"not found", "text/plain")
         except DeskError as e:
             return self._json(e.status, {"error": str(e)})
+        except OSError as e:
+            return self._json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": str(e)})
         except ValueError:
             return self._json(HTTPStatus.BAD_REQUEST, {"error": "bad request"})
 
@@ -824,7 +1013,18 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(HTTPStatus.FORBIDDEN, b"forbidden", "text/plain")
         try:
             length = int(self.headers.get("Content-Length", "0"))
-            data = json.loads(self.rfile.read(min(length, 64_000)) or b"{}")
+            is_flow = self.path.startswith("/api/flow")
+            cap = MAX_STEP_BODY_BYTES if STEP_ROUTE.match(self.path) else MAX_BODY_BYTES
+            if is_flow and length > cap:
+                raise DeskError(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, f"the request is over {cap} bytes")
+            data = json.loads(self.rfile.read(min(length, cap)) or b"{}")
+            if is_flow:
+                if not isinstance(data, dict):
+                    raise DeskError(HTTPStatus.BAD_REQUEST, "send a JSON object")
+                result = flow_post(self.path, data)
+                if result is None:
+                    return self._send(HTTPStatus.NOT_FOUND, b"not found", "text/plain")
+                return self._json(HTTPStatus.OK, result)
             if self.path == "/api/watcher/run":
                 started = WATCHER.start(manual=True)
                 return self._json(HTTPStatus.OK, {"started": started, **WATCHER.snapshot()})
@@ -859,6 +1059,12 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(HTTPStatus.NOT_FOUND, b"not found", "text/plain")
         except DeskError as e:
             return self._json(e.status, {"error": str(e)})
+        except flow.StepError as e:
+            return self._json(HTTPStatus.BAD_REQUEST, {"error": e.reason, "file": e.file})
+        except runner.RunnerError as e:
+            return self._json(HTTPStatus.CONFLICT, {"error": str(e)})
+        except OSError as e:
+            return self._json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": str(e)})
         except (ValueError, json.JSONDecodeError):
             return self._json(HTTPStatus.BAD_REQUEST, {"error": "bad request"})
 
@@ -866,6 +1072,9 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     if not REPO:
         sys.exit(f"Set \"repo\" (owner/name) in {CONFIG_FILE}; see desk.config.example.json")
+    if RUNNER not in RUNNERS:
+        sys.exit(f"\"runner\" in {CONFIG_FILE} must be one of {', '.join(RUNNERS)}, not {RUNNER!r}")
+    flow.ensure_flow(FLOW_DIR, STARTER_DIR)
     DESK_DOCS.mkdir(parents=True, exist_ok=True)
     threading.Thread(target=WATCHER.loop, daemon=True).start()
     ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()

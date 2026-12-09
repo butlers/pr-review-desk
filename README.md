@@ -28,6 +28,10 @@ cp desk.config.example.json desk.config.json   # then edit it
 python3 server.py                               # serves http://127.0.0.1:47821
 ```
 
+On first start the desk copies the starter flow from `flow.starter/` into `flow/`, so the watcher works out of the
+box: it reviews open PRs where your review is requested, double-checks each review, and shows a Mac notification.
+See [Shape your review flow](#shape-your-review-flow) to change any of it.
+
 `desk.config.json` (not committed):
 
 | Key | Meaning |
@@ -37,14 +41,95 @@ python3 server.py                               # serves http://127.0.0.1:47821
 | `watch_channel` | The channel name the watcher reads PR links from, shown in the UI |
 | `linear_workspace` | Linear workspace slug for ticket links (optional) |
 | `reviews_dir` | Where review reports live (default `~/.claude/pr-reviews`) |
+| `runner` | What the watcher runs each tick: `"flow"`, your review flow (the default) |
 
 Reviews are JSON files in `<reviews_dir>/desk/<number>.json`. Desk state (edits, dismissals, pending comments, viewed
 files) is kept beside them in `<number>.desk.json`, and parsed diffs are cached per commit in `<reviews_dir>/diffs/`.
+
+## Shape your review flow
+
+The watcher runs your **review flow**: an ordered list of steps, checked every 10 minutes. Open the **Flow** tab
+(third tab, or `f`) to edit it. Each step has an on/off switch, free-text instructions, and attached skills.
+
+| Step | What it does | Settings |
+|---|---|---|
+| **Find PRs** | Picks up to 3 new PRs per tick. Always on. | Source (`review-requested`, `slack`, `label`, `all`), skip your own and bots' PRs, working hours, first-run look-back |
+| **Review** | Writes the review report. Always on, and always first after Find PRs. | |
+| **Double-check** | Tries to refute each critical item and drops the ones it can. Skipped when nothing is critical. | |
+| Custom steps | Anything else, such as "run the tests". Each may add one section to the report, shown under the TL;DR. | Name |
+| **Notify** | Tells you a review is ready. Always last. | Mac notification, Slack DM and the user to DM |
+
+Drag cards to reorder the steps in between, and use **+ Add a step** for a custom one.
+
+### The files
+
+The flow lives in `flow/` (not committed), one markdown file per step, named in run order:
+
+```
+flow/01-find.md
+flow/02-review.md
+flow/03-double-check.md
+flow/04-notify.md
+```
+
+Each file is front matter, one `key: value` per line with JSON values, followed by the step's instructions:
+
+```markdown
+---
+step: review
+name: Review
+enabled: true
+skills: ["my-review-skill"]
+---
+
+Focus on what a user would see break. Report at most 5 items.
+```
+
+You can edit the files in any editor (**Open folder** reveals them), copy the folder to share a flow, or keep it in
+your own git repo. If a file doesn't parse, the Flow tab shows which one and why, and the watcher doesn't run until
+it's fixed. **Reset to starter** puts back the files from `flow.starter/`.
+
+### Attach skills
+
+Under **Skills this step uses**, add any Claude skill found in `~/.claude/skills/` or your checkout's
+`.claude/skills/`. The step tells Claude to invoke each attached skill, then follow your instructions. This is the
+easiest way to bring a review setup you already have: attach your existing skill to Review, and put only what's
+different in the instructions.
+
+### The 🔒 contract
+
+Every step except Find PRs runs with a short desk contract placed after the PR details. It fixes what the desk
+needs to read back: the report's exact layout, what Double-check and custom steps may change, and the one-line reply.
+You can't edit it, so your instructions and skills can change how a review is done but can't break the Review
+screen. The Review step shows its contract in a locked 🔒 block under the instructions. You don't need to repeat any
+of it in your own instructions.
+
+### Try on a PR
+
+**▶ Try on #<n>** runs every enabled step between Find PRs and Notify on one PR, using the flow as it is now. Type a
+PR number beside the button, or it uses the PR selected in the queue. Each card shows its
+progress, and the result appears below the editor. **Keep this review** replaces the real report; **Discard** throws
+it away. A Try never sends notifications and never touches the real review until you keep it. If a step fails,
+the **log** link shows each call's prompt and output.
+
+### Logs
+
+Each step's call is appended to `<reviews_dir>/logs/<n>.log` (a Try uses `try-<n>.log`), with the prompt, output, exit
+code and time taken. After each step the report as it stood is copied to `logs/<n>.<step>.md`.
+
+### First run
+
+The first time the watcher runs, Find PRs looks back `look_back_days` days (2 by default) so recent PRs are picked
+up. After that it only picks up what's new since the last tick.
 
 ## Security
 
 The server only answers requests whose `Host` is local, and every write needs a per-install token (`.desk-token`,
 created on first run, not committed). Posting to GitHub always asks for a second click to confirm.
+
+The flow's steps run `claude` with auto permissions, and they read text the PR's author wrote: the title, description,
+comments and code. Prefer a dedicated checkout for `repo_checkout`, and take care with **Every open PR** on a public
+repo, where anyone can open a PR. The steps are denied `gh` commands that review, comment on, edit, merge or close.
 
 ## Keyboard
 

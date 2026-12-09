@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>PR Desk — review flow settings</title>
+<style>
+:root{--bg:#0f1116;--surface:#171a21;--sunken:#1d2129;--fg:#e7e9ee;--muted:#9aa2b1;--line:#2a2f3a;--accent:#7d9cf0;--accent-soft:#1d2640;--crit:#f0787e;--clear:#5fc794;--clear-soft:#16302a;--orange:#f78166;--lock:#c9a96b;--lock-soft:#2b2518}
+*{box-sizing:border-box}
+body{margin:0;background:#0a0c10;color:var(--fg);font:14px/1.45 "IBM Plex Sans",system-ui,sans-serif;padding:28px 36px 80px}
+h1{font:600 26px "IBM Plex Sans Condensed",system-ui;margin:0 0 4px}
+.sub{color:var(--muted);margin:0 0 24px;max-width:1000px}
+.opt{border:2px solid var(--line);border-radius:12px;margin:0 0 30px;background:#0d0f14;cursor:pointer}
+.opt:hover{border-color:#3a4252}.opt.selected{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.opt-head{display:flex;gap:14px;align-items:baseline;padding:16px 20px 4px}
+.letter{font:700 20px "IBM Plex Sans Condensed";color:var(--accent);width:28px}
+.opt-head h2{margin:0;font:600 19px "IBM Plex Sans Condensed"}
+.rec{font-size:11px;background:var(--clear-soft);color:var(--clear);border-radius:999px;padding:1px 8px;font-weight:600}
+.opt-desc{padding:0 20px 12px 62px;color:var(--muted);max-width:1080px}.opt-desc b{color:var(--fg)}
+.stage{margin:0 20px 20px;border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:14px 18px;font-size:12px;position:relative;overflow:hidden}
+/* desk chrome */
+.top{display:flex;align-items:center;gap:12px}.top .t{font:600 16px "IBM Plex Sans Condensed"}
+.tally{margin-left:auto;color:var(--muted);font-size:11px}
+.gear{border:1px solid var(--line);border-radius:6px;padding:2px 8px;color:var(--fg);font-size:11px}
+.gear.on{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
+.modebar{display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--line);margin:8px 0 14px;padding-bottom:0}
+.tabs{display:flex}.tabs span{padding:6px 14px;color:var(--muted);font-size:12px;border-bottom:2px solid transparent}
+.tabs span.on{color:var(--fg);border-bottom-color:var(--orange);font-weight:600}
+.tabs .c{background:var(--sunken);border-radius:999px;padding:0 6px;margin-left:5px;font-size:10px}
+/* flow */
+.flowhead{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.flowhead h3{margin:0;font:600 15px "IBM Plex Sans Condensed"}
+.pill{font-size:10.5px;border:1px solid var(--line);border-radius:999px;padding:1px 8px;color:var(--muted)}
+.btn{font-size:11px;border:1px solid var(--line);border-radius:6px;padding:3px 9px;color:var(--fg);background:var(--surface);white-space:nowrap}
+.btn.pri{background:#238636;border-color:#2ea043;color:#fff}
+.sp{margin-left:auto}
+.grid{display:grid;grid-template-columns:270px 1fr;gap:14px}
+.steps{display:flex;flex-direction:column;gap:0}
+.step{display:flex;gap:9px;align-items:flex-start;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:9px 10px;position:relative}
+.step.sel{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
+.step.off{opacity:.5}
+.step .grip{color:#4b5263;cursor:grab;line-height:1.2}
+.step .n{width:20px;height:20px;border-radius:50%;background:var(--sunken);display:grid;place-items:center;font-size:10.5px;font-weight:700;flex:none}
+.step b{display:block;font-size:12.5px}.step small{color:var(--muted);font-size:10.5px;display:block}
+.step .sw{margin-left:auto;flex:none}
+.conn{width:2px;height:12px;background:var(--line);margin-left:30px}
+.add{border:1px dashed var(--line);border-radius:8px;padding:8px;text-align:center;color:var(--muted);margin-top:10px}
+.sw{width:28px;height:16px;border-radius:999px;background:#3a4252;position:relative;display:inline-block}
+.sw::after{content:"";position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:#cfd4de}
+.sw.on{background:var(--clear)}.sw.on::after{left:14px;background:#fff}
+.chip{display:inline-flex;align-items:center;gap:5px;background:var(--accent-soft);color:var(--accent);border-radius:999px;padding:2px 9px;font-size:11px;margin:0 5px 5px 0}
+.chip.ghost{background:transparent;border:1px dashed var(--line);color:var(--muted)}
+.editor{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:14px 16px}
+.editor h4{margin:0;font:600 15px "IBM Plex Sans Condensed"}
+.lbl{font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:12px 0 5px}
+.ta{background:#0d1117;border:1px solid var(--line);border-radius:6px;padding:9px 11px;font:11.5px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;color:#c9d1d9;white-space:pre-wrap}
+.ta .h{color:#79c0ff}
+.locked{margin-top:10px;background:var(--lock-soft);border:1px solid #4a3f26;border-radius:6px;padding:8px 11px;color:#e3cfa1;font-size:11.5px}
+.locked b{color:var(--lock)}
+.foot{display:flex;gap:8px;align-items:center;margin-top:12px;color:var(--muted);font-size:11px}
+.sel-row{display:flex;gap:6px;flex-wrap:wrap}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.seg span{padding:3px 10px;font-size:11px;color:var(--muted)}.seg span.on{background:var(--accent-soft);color:var(--accent)}
+/* option B */
+.dim{filter:brightness(.45)}
+.drawer{position:absolute;top:0;right:0;bottom:0;width:470px;background:#13161c;border-left:1px solid var(--line);box-shadow:-20px 0 40px rgba(0,0,0,.5);padding:14px 16px;overflow:hidden}
+.acc{background:var(--surface);border:1px solid var(--line);border-radius:8px;margin-bottom:8px}
+.acc .row{display:flex;gap:9px;align-items:center;padding:9px 10px}
+.acc .row b{font-size:12.5px}.acc .row small{color:var(--muted);font-size:10.5px;margin-left:6px}
+.acc .body{border-top:1px solid var(--line);padding:4px 12px 12px}
+.ghostdesk{display:grid;grid-template-columns:240px 1fr;gap:10px}
+.gbox{background:var(--surface);border:1px solid var(--line);border-radius:7px;height:330px}
+</style></head>
+<body>
+<h1>Where people shape their review flow</h1>
+<p class="sub">Both use the same pieces: four step cards (Find PRs → Review → Double-check → Notify), each with an on/off switch, instructions, and attached Claude skills. Custom steps can be added. The gold box is the part the desk always adds so its screens keep working, so nobody can break it by accident. Everything saves to <code>flow/*.md</code>. The difference is <b>where the editor lives</b>.</p>
+
+<div class="opt" data-choice="a" onclick="toggleSelect(this)">
+  <div class="opt-head"><span class="letter">A</span><h2>A third tab: Review · Changes · Flow</h2><span class="rec">my pick</span></div>
+  <div class="opt-desc">Flow sits in the same tab strip you just built, on a full page. The steps run down the left and the selected step's editor fills the right. <b>Try on a PR</b> runs the flow against one PR without saving the result, so people can test a change before the watcher uses it.</div>
+  <div class="stage">
+    <div class="top"><span class="t">PR Review Desk</span><span class="tally"><b style="color:var(--fg)">4</b> to review · watching every 10 min</span><span class="gear">⚙</span></div>
+    <div class="modebar"><div class="tabs"><span>💬 Review<span class="c">3</span></span><span>± Changes<span class="c">5</span></span><span class="on">⚙ Flow<span class="c">4 steps</span></span></div></div>
+
+    <div class="flowhead"><h3>Your review flow</h3><span class="pill">saved to flow/ · edited 2 min ago</span>
+      <span class="sp"></span><span class="btn">Open folder</span><span class="btn">Reset to starter</span><span class="btn pri">▶ Try on #2932</span></div>
+    <div class="grid">
+      <div>
+        <div class="steps">
+          <div class="step"><span class="grip">⠿</span><span class="n">1</span><div><b>Find PRs</b><small>GitHub: review requested from me</small></div><span class="sw on"></span></div>
+          <div class="conn"></div>
+          <div class="step sel"><span class="grip">⠿</span><span class="n">2</span><div><b>Review</b><small>1 skill · 14 lines of instructions</small></div><span class="sw on"></span></div>
+          <div class="conn"></div>
+          <div class="step"><span class="grip">⠿</span><span class="n">3</span><div><b>Double-check</b><small>tries to disprove each finding</small></div><span class="sw on"></span></div>
+          <div class="conn"></div>
+          <div class="step off"><span class="grip">⠿</span><span class="n">4</span><div><b>Notify</b><small>off · desk shows a badge only</small></div><span class="sw"></span></div>
+        </div>
+        <div class="add">+ Add a step</div>
+      </div>
+      <div class="editor">
+        <div style="display:flex;align-items:center;gap:10px"><h4>2 · Review</h4><span class="pill">flow/02-review.md</span><span class="sp"></span><span class="sw on"></span></div>
+        <div class="lbl">Skills this step uses</div>
+        <div><span class="chip">my-review-skill ✕</span><span class="chip ghost">+ add from ~/.claude/skills</span></div>
+        <div class="lbl">Instructions</div>
+        <div class="ta"><span class="h">## What counts as critical</span>
+Something a user would notice going wrong, or something on-call
+would get paged for. Style and naming never count.
+
+<span class="h">## Where the ticket lives</span>
+Look for a Jira key (ABC-123) in the PR title or branch name.
+
+<span class="h">## Voice</span>
+Casual and direct. Two sentences max, ending in a question.</div>
+        <div class="locked"><b>🔒 Added by the desk:</b> write the report as critical items, each with a file, a line and a comment, so the Review and Changes tabs can show it. <u>See exactly what's added</u></div>
+        <div class="foot">⌘S saves · the next watcher run uses it</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="opt" data-choice="b" onclick="toggleSelect(this)">
+  <div class="opt-head"><span class="letter">B</span><h2>A settings drawer behind ⚙</h2></div>
+  <div class="opt-desc">The tab strip stays Review · Changes. ⚙ in the top bar slides a drawer over the desk, and steps open in place like an accordion. It feels more like "settings" and stays out of the way day to day, but it's narrow for writing long instructions, and the flow is harder to find.</div>
+  <div class="stage" style="height:520px">
+    <div class="dim">
+      <div class="top"><span class="t">PR Review Desk</span><span class="tally"><b style="color:var(--fg)">4</b> to review · watching every 10 min</span><span class="gear on">⚙</span></div>
+      <div class="modebar"><div class="tabs"><span class="on">💬 Review<span class="c">3</span></span><span>± Changes<span class="c">5</span></span></div></div>
+      <div class="ghostdesk"><div class="gbox"></div><div class="gbox"></div></div>
+    </div>
+    <div class="drawer">
+      <div class="flowhead"><h3>Review flow</h3><span class="sp"></span><span class="btn">▶ Try on a PR</span><span class="btn">✕</span></div>
+      <div class="acc"><div class="row"><span class="grip" style="color:#4b5263">⠿</span><b>1 · Find PRs</b><small>review requested from me</small><span class="sp"></span><span class="sw on"></span></div></div>
+      <div class="acc" style="border-color:var(--accent)"><div class="row"><span class="grip" style="color:#4b5263">⠿</span><b>2 · Review</b><small>1 skill</small><span class="sp"></span><span class="sw on"></span></div>
+        <div class="body">
+          <div class="lbl">Skills</div>
+          <div><span class="chip">my-review-skill ✕</span><span class="chip ghost">+ add</span></div>
+          <div class="lbl">Instructions</div>
+          <div class="ta" style="height:120px;overflow:hidden"><span class="h">## What counts as critical</span>
+Something a user would notice going
+wrong, or something on-call would get
+paged for. Style never counts.
+<span class="h">## Where the ticket lives</span>…</div>
+          <div class="locked"><b>🔒 Added by the desk:</b> report format</div>
+        </div></div>
+      <div class="acc"><div class="row"><span class="grip" style="color:#4b5263">⠿</span><b>3 · Double-check</b><span class="sp"></span><span class="sw on"></span></div></div>
+      <div class="acc" style="opacity:.5"><div class="row"><span class="grip" style="color:#4b5263">⠿</span><b>4 · Notify</b><small>off</small><span class="sp"></span><span class="sw"></span></div></div>
+      <div class="add">+ Add a step</div>
+    </div>
+  </div>
+</div>
+
+<div class="opt" data-choice="find" onclick="toggleSelect(this)" style="cursor:default">
+  <div class="opt-head"><span class="letter">·</span><h2>Close-up: the Find PRs step (same in A and B)</h2></div>
+  <div class="opt-desc">Steps that need a setting, not just text, get a few real controls above their instructions. Find PRs picks where new PRs come from. Notify works the same way, with a choice of Slack DM, Mac notification, or none.</div>
+  <div class="stage" style="max-width:720px">
+    <div class="editor">
+      <div style="display:flex;align-items:center;gap:10px"><h4>1 · Find PRs</h4><span class="pill">flow/01-find.md</span><span class="sp"></span><span class="sw on"></span></div>
+      <div class="lbl">Where new PRs come from</div>
+      <div class="seg"><span class="on">Review requested from me</span><span>A Slack channel</span><span>A label</span><span>Every open PR</span></div>
+      <div class="lbl">Instructions</div>
+      <div class="ta">Skip drafts and anything from dependabot.
+Skip PRs I've already approved.</div>
+    </div>
+  </div>
+</div>
+</body></html>
