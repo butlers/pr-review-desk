@@ -684,7 +684,7 @@ function renderDetail() {
       </div>
       ${ticketPanel(r.linear)}
       ${r.tldr_md ? `<div class="tldr"><p class="eyebrow">TL;DR</p><div class="md">${md(r.tldr_md)}</div></div>` : ""}
-      <div class="pathbar"><span class="label">Report</span><code id="report-path">${esc(r.report_path)}</code><button type="button" class="btn" data-copy-path>Copy</button></div>
+      <div class="pathbar"><span class="label">Report</span><code id="report-path">${esc(r.report_path)}</code><button type="button" class="btn" data-copy-path>Copy</button><button type="button" class="btn" data-ghostty title="Open Ghostty in your checkout with Claude reading this review">Open in Ghostty</button></div>
       ${recheckBlock(r)}
       <div id="approve-slot">${approveBlock(r)}</div>
     </section>
@@ -1405,6 +1405,16 @@ document.addEventListener("click", async (e) => {
     try { await navigator.clipboard.writeText($("#report-path").textContent); btn.textContent = "Copied"; btn.classList.add("done"); }
     catch (err) { const range = document.createRange(); range.selectNodeContents($("#report-path")); getSelection().removeAllRanges(); getSelection().addRange(range); btn.textContent = "Press ⌘C"; }
     return setTimeout(() => { btn.textContent = "Copy"; btn.classList.remove("done"); }, 1600);
+  }
+
+  const ghosttyBtn = e.target.closest("[data-ghostty]");
+  if (ghosttyBtn) {
+    const r = current();
+    if (!r) return;
+    ghosttyBtn.disabled = true; ghosttyBtn.textContent = "Opening…";
+    try { await api(`/api/pr/${r.number}/terminal`, {}); ghosttyBtn.textContent = "Opened"; ghosttyBtn.classList.add("done"); }
+    catch (err) { ghosttyBtn.textContent = "Couldn't open"; ghosttyBtn.title = err.message; }
+    return setTimeout(() => { ghosttyBtn.disabled = false; ghosttyBtn.textContent = "Open in Ghostty"; ghosttyBtn.classList.remove("done"); }, 2000);
   }
 
   const reset = e.target.closest("[data-reset]");

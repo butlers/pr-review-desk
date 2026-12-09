@@ -91,6 +91,38 @@ class ServerFlowTest(unittest.TestCase):
         except ValueError:
             return response.status, raw.decode()
 
+    def test_open_in_ghostty_starts_claude_on_the_report_in_the_checkout(self):
+        (self.reviews / "42.md").write_text("# PR #42: x\n")
+        checkout = Path(self.tmp.name) / "checkout"
+        checkout.mkdir()
+        app = Path(self.tmp.name) / "Ghostty.app"
+        app.mkdir()
+        runs = []
+        fake_run = lambda argv, **kw: runs.append(argv) or subprocess.CompletedProcess(argv, 0, "", "")
+        with mock.patch.object(server, "GHOSTTY_APP", app), mock.patch.object(server.subprocess, "run", fake_run):
+            status, data = self.request("POST", "/api/pr/42/terminal", {})
+            missing_status, missing = self.request("POST", "/api/pr/7/terminal", {})
+            forbidden_status, _ = self.request("POST", "/api/pr/42/terminal", {}, token=False)
+        self.assertEqual((status, data), (200, {"opened": 42}))
+        self.assertEqual(len(runs), 1)
+        argv = runs[0]
+        self.assertEqual(argv[:4], ["open", "-na", str(app), "--args"])
+        self.assertIn(f"--working-directory={checkout}", argv)
+        self.assertEqual(argv[-3:-1], ["-e", str(server.CLAUDE_BIN)])
+        self.assertIn(str(self.reviews / "42.md"), argv[-1])
+        self.assertIn("refs/desk/pr/42", argv[-1])
+        self.assertEqual(missing_status, 404)
+        self.assertIn("#7", missing["error"])
+        self.assertEqual(forbidden_status, 403)
+
+    def test_open_in_ghostty_explains_when_ghostty_is_missing(self):
+        (self.reviews / "42.md").write_text("# PR #42: x\n")
+        with mock.patch.object(server, "GHOSTTY_APP", Path(self.tmp.name) / "nope.app"), mock.patch.object(server.subprocess, "run") as run:
+            status, data = self.request("POST", "/api/pr/42/terminal", {})
+        self.assertEqual(status, 409)
+        self.assertIn("ghostty_app", data["error"])
+        run.assert_not_called()
+
     def files(self):
         return sorted(p.name for p in self.flow_dir.glob("*.md"))
 

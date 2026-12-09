@@ -31,6 +31,7 @@ DESK_DOCS = REVIEWS / "desk"
 WATCH_STATE = REVIEWS / "state.json"
 WATCHER_LOG = APP_DIR / "watcher.log"
 CLAUDE_BIN = Path(CONFIG.get("claude_bin", "~/.local/bin/claude")).expanduser()
+GHOSTTY_APP = Path(CONFIG.get("ghostty_app", "/Applications/Ghostty.app")).expanduser()
 RUNNER = CONFIG.get("runner", "flow")
 RUNNERS = ("flow", "pr-watch")
 FLOW_DIR = APP_DIR / "flow"
@@ -79,7 +80,7 @@ STATIC = {
     "/icon-192.png": ("icon-192.png", "image/png"),
     "/icon-512.png": ("icon-512.png", "image/png"),
 }
-ROUTE = re.compile(r"^/api/pr/(\d+)/(snippet|status|approve|recheck|diff|viewed|drafts|comment|review|items/(\d+)(/post|/dismiss)?)$")
+ROUTE = re.compile(r"^/api/pr/(\d+)/(snippet|status|approve|recheck|terminal|diff|viewed|drafts|comment|review|items/(\d+)(/post|/dismiss)?)$")
 STEP_ROUTE = re.compile(r"^/api/flow/steps/(.*)$")
 LOG_ROUTE = re.compile(r"^/api/logs/(.*)$")
 LOG_FILE = re.compile(r"^(try-)?\d+(\.[a-z0-9-]+)?\.(log|md)$")
@@ -884,6 +885,25 @@ def _step_file(file: str) -> str:
     return file
 
 
+def open_in_ghostty(number: int) -> dict:
+    report = REVIEWS / f"{number}.md"
+    if not report.is_file():
+        raise DeskError(HTTPStatus.NOT_FOUND, f"no review report for #{number}")
+    if not GHOSTTY_APP.is_dir():
+        raise DeskError(HTTPStatus.CONFLICT, f"Ghostty isn't installed at {GHOSTTY_APP}; set ghostty_app in desk.config.json")
+    workdir = REPO_CHECKOUT if REPO_CHECKOUT.is_dir() else REVIEWS
+    prompt = (
+        f"Read my review of PR #{number} at {report}. The PR is https://github.com/{REPO}/pull/{number}, "
+        f"and its head is fetched locally as refs/desk/pr/{number}; don't check out or switch branches. "
+        "Don't post anything to GitHub. Summarize the review in a few lines, then wait for my questions."
+    )
+    argv = ["open", "-na", str(GHOSTTY_APP), "--args", f"--working-directory={workdir}", "-e", str(CLAUDE_BIN), prompt]
+    done = subprocess.run(argv, check=False, capture_output=True, text=True, timeout=15)
+    if done.returncode != 0:
+        raise DeskError(HTTPStatus.INTERNAL_SERVER_ERROR, f"couldn't open Ghostty: {(done.stderr or '').strip()[-200:]}")
+    return {"opened": number}
+
+
 def _try_number(data: dict) -> int:
     number = data.get("number")
     if isinstance(number, str) and number.strip().isdigit():
@@ -1039,6 +1059,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(HTTPStatus.OK, approve(number, body))
             if match.group(2) == "recheck":
                 return self._json(HTTPStatus.OK, RECHECKS.start(number))
+            if match.group(2) == "terminal":
+                return self._json(HTTPStatus.OK, open_in_ghostty(number))
             if match.group(2) == "drafts":
                 return self._json(HTTPStatus.OK, save_draft(number, data, body))
             if match.group(2) == "comment":

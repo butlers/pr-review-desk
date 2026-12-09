@@ -42,6 +42,7 @@ See [Shape your review flow](#shape-your-review-flow) to change any of it.
 | `linear_workspace` | Linear workspace slug for ticket links (optional) |
 | `reviews_dir` | Where review reports live (default `~/.claude/pr-reviews`) |
 | `runner` | What the watcher runs each tick: `"flow"`, your review flow (the default) |
+| `ghostty_app` | Path to Ghostty, for the report's "Open in Ghostty" button (default `/Applications/Ghostty.app`) |
 
 Reviews are JSON files in `<reviews_dir>/desk/<number>.json`. Desk state (edits, dismissals, pending comments, viewed
 files) is kept beside them in `<number>.desk.json`, and parsed diffs are cached per commit in `<reviews_dir>/diffs/`.
