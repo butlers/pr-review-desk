@@ -1,7 +1,4 @@
 {
-  "repo": "your-org/your-repo",
-  "repo_checkout": "~/code/your-repo-pr-desk",
-  "watch_channel": "#pull-requests",
   "linear_workspace": "your-workspace",
   "runner": "flow"
 }

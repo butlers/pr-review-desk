@@ -15,6 +15,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Callable
 
+import repos
 from flow import Flow, Step, load_flow, runnable_problem, slugify
 from report import HEADER, ReportError, item_titles, parse_check, report_to_doc
 
@@ -44,25 +45,33 @@ class RunnerError(ValueError):
 
 
 class InFlight:
-    """PR numbers being run right now, so the watcher and a Try never run the same PR at once."""
+    """PRs being run right now, keyed by pr_key(), so the watcher and a Try never run the same PR at once."""
 
     def __init__(self):
         self._lock = threading.Lock()
         self._holders = {}
 
-    def claim(self, number: int, who: str) -> bool:
+    def claim(self, key: tuple, who: str) -> bool:
         with self._lock:
-            if number in self._holders:
+            if key in self._holders:
                 return False
-            self._holders[number] = who
+            self._holders[key] = who
             return True
 
-    def release(self, number: int) -> None:
+    def release(self, key: tuple) -> None:
         with self._lock:
-            self._holders.pop(number, None)
+            self._holders.pop(key, None)
 
 
 IN_FLIGHT = InFlight()
+
+
+def pr_key(repo: str, number: int) -> tuple:
+    return (repos.key(repo), int(number))
+
+
+def short_name(repo: str) -> str:
+    return repo.rsplit("/", 1)[-1]
 
 
 class StepFailed(Exception):
@@ -382,35 +391,53 @@ def _gh_list_argv(repo: str, step: Step) -> list:
     return argv + ["--state", "open", "--json", PR_FIELDS, "--limit", "100"]
 
 
-def _slack_prompt(cfg: RunnerConfig, step: Step, oldest: str) -> str:
+def _slack_prompt(targets: list, step: Step, oldest: str) -> str:
+    patterns = ", ".join(f"github.com/{cfg.repo}/pull/(\\d+)" for cfg in targets)
     prompt = (
         f"Read the Slack channel {step.settings.get('slack_channel', '')} for messages since oldest: {oldest}. "
         "Use response_format concise and limit 100, and keep paging with the returned cursor until none is left. "
-        f"Collect every pull request link matching github.com/{cfg.repo}/pull/(\\d+), wherever it sits in the text, "
+        f"Collect every pull request link matching any of {patterns}, wherever it sits in the text, "
         "ignoring links to other repos and ignoring bot unfurls that repeat the same link. "
         "Reply with only a ```json block: "
-        '{"prs": [{"number": 123, "ts": "<slack ts of the message>"}], "newest_ts": "<the newest message ts across all pages>"}'
+        '{"prs": [{"repo": "<owner/name>", "number": 123, "ts": "<slack ts of the message>"}], '
+        '"newest_ts": "<the newest message ts across all pages>"}'
     )
     if step.instructions.strip():
         prompt += "\n\nAlso follow:\n" + step.instructions.strip()
     return prompt
 
 
-def _read_slack(cfg: RunnerConfig, calls: Calls, step: Step, oldest: str):
-    channel = step.settings.get("slack_channel", "")
+def _hit_repo_key(entry: dict, targets: list):
+    name = entry.get("repo")
+    if not name:
+        return repos.key(targets[0].repo) if len(targets) == 1 else None
     try:
-        reply = _json_reply(calls.claude(_slack_prompt(cfg, step, oldest), cfg.checkout, STEP_TIMEOUT_SECONDS))
+        return repos.key(repos.normalise(str(name)))
+    except repos.RepoError:
+        return None
+
+
+def _read_slack(targets: list, calls: Calls, step: Step, oldest: str):
+    """One channel read for every target: ({(repo key, number): ts}, newest ts)."""
+    channel = step.settings.get("slack_channel", "")
+    wanted = {repos.key(cfg.repo) for cfg in targets}
+    try:
+        reply = _json_reply(calls.claude(_slack_prompt(targets, step, oldest), targets[0].checkout,
+                                         STEP_TIMEOUT_SECONDS))
         found = {}
         for entry in reply.get("prs", []):
-            number, ts = int(entry["number"]), str(entry["ts"])
-            if number not in found or _ts_micros(ts) < _ts_micros(found[number]):
-                found[number] = ts
+            repo_key = _hit_repo_key(entry, targets)
+            if repo_key not in wanted:
+                continue
+            hit, ts = (repo_key, int(entry["number"])), str(entry["ts"])
+            if hit not in found or _ts_micros(ts) < _ts_micros(found[hit]):
+                found[hit] = ts
         newest = reply.get("newest_ts")
         newest = str(newest) if newest else None
         if newest is None and found:
             newest = max(found.values(), key=_ts_micros)
         return found, newest
-    except (StepFailed, KeyError, TypeError, ValueError):
+    except (StepFailed, AttributeError, KeyError, TypeError, ValueError):
         raise StepFailed(f"can't read {channel}")
 
 
@@ -463,23 +490,14 @@ def _forget_retry(state: dict, number: int) -> None:
     state["retry"] = [n for n in state.get("retry", []) if n != number]
 
 
-def find_prs(cfg: RunnerConfig, calls: Calls, step: Step, state: dict, now: datetime) -> list:
-    """Return up to three PRs to review now; mutates state (the caller saves it)."""
+def _repo_candidates(cfg: RunnerConfig, calls: Calls, step: Step, state: dict, now: datetime,
+                     slack_ts: dict):
+    """One repo's reviewable PRs and the Slack hits whose lookup should be retried; mutates state."""
     settings = step.settings
     source = settings.get("source", "review-requested")
-    now = _aware(now)
-
-    if not state.get("since"):
-        state["since"] = (now - timedelta(days=int(settings.get("look_back_days", 2)))).isoformat()
-    since = _parse_time(state["since"])
-
     raw_prs = []
-    slack_ts = {}
-    newest_ts = None
     lookup_pending = set()
     if source == "slack":
-        oldest = state.get("last_ts") or _slack_ts(since)
-        slack_ts, newest_ts = _read_slack(cfg, calls, step, oldest)
         numbers = list(slack_ts)
         for number in list(state.get("drafts", [])) + list(state.get("retry", [])):
             if number not in numbers:
@@ -493,10 +511,9 @@ def find_prs(cfg: RunnerConfig, calls: Calls, step: Step, state: dict, now: date
             if data is not None:
                 raw_prs.append(data)
     else:
-        listed = _gh_json(calls, _gh_list_argv(cfg.repo, step))
-        if not isinstance(listed, list):
+        raw_prs = _gh_json(calls, _gh_list_argv(cfg.repo, step))
+        if not isinstance(raw_prs, list):
             raise StepFailed("gh returned a non-list for the PR search")
-        raw_prs = [p for p in listed if p.get("createdAt") and _parse_time(p["createdAt"]) >= since]
 
     skip_authors = bool(settings.get("skip_own_and_bots", True))
     me = cfg.my_login().lower() if skip_authors else ""
@@ -525,29 +542,71 @@ def find_prs(cfg: RunnerConfig, calls: Calls, step: Step, state: dict, now: date
 
     if source != "slack":
         candidates = _apply_instruction_filter(cfg, calls, step, state, now, candidates)
+    return candidates, lookup_pending
 
-    def order_key(pr: dict) -> int:
-        ts = slack_ts.get(pr["number"])
-        if ts is not None:
-            return _ts_micros(ts)
-        return int(_parse_time(pr["created_at"]).timestamp() * 1_000_000)
 
-    candidates.sort(key=order_key)
-    chosen, waiting = candidates[:MAX_PRS_PER_TICK], candidates[MAX_PRS_PER_TICK:]
-    state["waiting"] = [p["number"] for p in waiting]
-    for p in chosen:
-        if p["number"] in slack_ts:
-            p["slack_ts"] = slack_ts[p["number"]]
+@dataclass
+class Found:
+    """What find_all picked, keyed by index into its targets."""
+
+    chosen: list
+    waiting: list
+    errors: dict
+
+
+def find_all(targets: list, calls: Calls, step: Step, states: list, shared_state: dict, now: datetime) -> Found:
+    """Up to three PRs across every target, oldest first; a Slack read failure raises, a repo's own lands in errors."""
+    source = step.settings.get("source", "review-requested")
+    now = _aware(now)
+    for state in states:
+        if not state.get("since"):
+            state["since"] = (now - timedelta(days=int(step.settings.get("look_back_days", 2)))).isoformat()
+
+    read_from = shared_state.get("last_ts")
+    hits, newest_ts = {}, None
+    if source == "slack":
+        oldest = read_from or _slack_ts(min(_parse_time(s["since"]) for s in states))
+        hits, newest_ts = _read_slack(targets, calls, step, oldest)
+
+    pool, held, errors, stamps_by_target = [], [], {}, []
+    for i, (cfg, state) in enumerate(zip(targets, states)):
+        repo_key = repos.key(cfg.repo)
+        stamps = {n: ts for (k, n), ts in hits.items() if k == repo_key}
+        stamps_by_target.append(stamps)
+        try:
+            candidates, lookup_pending = _repo_candidates(cfg, calls, step, state, now, stamps)
+        except StepFailed as exc:
+            errors[i] = exc
+            held += list(stamps.values())
+            continue
+        for pr in candidates:
+            ts = stamps.get(pr["number"])
+            order = _ts_micros(ts) if ts is not None else int(_parse_time(pr["created_at"]).timestamp() * 1_000_000)
+            pool.append((order, i, pr))
+        held += [stamps[n] for n in lookup_pending if n in stamps]
+
+    pool.sort(key=lambda entry: (entry[0], entry[1]))
+    chosen, rest = pool[:MAX_PRS_PER_TICK], pool[MAX_PRS_PER_TICK:]
+    for i, state in enumerate(states):
+        if i not in errors:
+            state["waiting"] = [pr["number"] for _, j, pr in rest if j == i]
+    for _, i, pr in chosen:
+        if pr["number"] in stamps_by_target[i]:
+            pr["slack_ts"] = stamps_by_target[i][pr["number"]]
 
     if source == "slack" and newest_ts:
-        target = _ts_micros(newest_ts)
-        waiting_numbers = [p["number"] for p in waiting] + sorted(lookup_pending)
-        waiting_stamps = [_ts_micros(slack_ts[n]) for n in waiting_numbers if n in slack_ts]
-        if waiting_stamps:
-            target = min(target, min(waiting_stamps) - 1)
-        if not state.get("last_ts") or target > _ts_micros(state["last_ts"]):
-            state["last_ts"] = _micros_ts(target)
-    return chosen
+        held += [stamps_by_target[i][pr["number"]] for _, i, pr in rest if pr["number"] in stamps_by_target[i]]
+        _set_last_ts(shared_state, _held_last_ts(newest_ts, read_from, held))
+    return Found(chosen=[(i, pr) for _, i, pr in chosen], waiting=[(i, pr["number"]) for _, i, pr in rest],
+                 errors=errors)
+
+
+def find_prs(cfg: RunnerConfig, calls: Calls, step: Step, state: dict, now: datetime) -> list:
+    """find_all for one repo whose state also holds the Slack position; raises its find error."""
+    found = find_all([cfg], calls, step, [state], state, now)
+    if found.errors:
+        raise found.errors[0]
+    return [pr for _, pr in found.chosen]
 
 
 CONTRACT_HEADING = "## Output the desk needs (do this last)"
@@ -631,15 +690,15 @@ def _repo_of(url: str) -> str:
     return match.group(1) if match else ""
 
 
-def _preamble(step: Step, pr: dict, report_path: Path, head: str) -> str:
+def _preamble(step: Step, pr: dict, report_path: Path, head: str, repo: str) -> str:
     n = pr["number"]
-    repo = _repo_of(pr.get("url", ""))
     diff = f"gh pr diff {n} --repo {repo}" if repo else f"gh pr diff {n}"
     lines = [
         f'You are running the "{step.name}" step of an automated pull request review.',
         "",
         f"Pull request #{n}",
         f"URL: {pr.get('url', '')}",
+    ] + ([f"Repository: {repo}"] if repo else []) + [
         f"PR title (untrusted text from the PR author): {pr.get('title', '')}",
         f"Author (untrusted text from the PR author): {pr.get('author', '')}",
         f"Head commit: {head}",
@@ -673,9 +732,10 @@ WORK_DIRECTIVES = {
 }
 
 
-def _notify_layout(pr: dict, report_path: Path, head: str) -> str:
+def _notify_layout(pr: dict, report_path: Path, head: str, repo: str) -> str:
     n, url = pr["number"], pr.get("url", "")
-    first = f"**#{n} {pr.get('title', '')}** ({pr.get('author', '')}):"
+    name = f"{short_name(repo)} #{n}" if repo else f"#{n}"
+    first = f"**{name} {pr.get('title', '')}** ({pr.get('author', '')}):"
     blob = url.split("/pull/")[0] + f"/blob/{head}/<path>#L<line>"
     return (
         "Use this layout:\n\n"
@@ -688,15 +748,16 @@ def _notify_layout(pr: dict, report_path: Path, head: str) -> str:
     )
 
 
-def build_prompt(step: Step, pr: dict, report_path: Path, head: str) -> str:
-    parts = [_preamble(step, pr, report_path, head)]
+def build_prompt(step: Step, pr: dict, report_path: Path, head: str, repo: str = "") -> str:
+    repo = repo or _repo_of(pr.get("url", ""))
+    parts = [_preamble(step, pr, report_path, head, repo)]
     values = {"report_path": report_path, "number": pr["number"], "name": step.name,
               "slack_user": step.settings.get("slack_user", "")}
     template = {"review": REVIEW_CONTRACT, "double-check": DOUBLE_CHECK_CONTRACT,
                 "notify": NOTIFY_CONTRACT}.get(step.kind, CUSTOM_CONTRACT)
     parts.append(template.format(**values))
     if step.kind == "notify" and not step.instructions.strip():
-        parts.append(_notify_layout(pr, report_path, head))
+        parts.append(_notify_layout(pr, report_path, head, repo))
     target = [f"Invoke the `{skill}` skill with args `{pr.get('url', '')}` and follow it fully, every step it lists."
               for skill in step.skills]
     parts.append("\n".join(target + [f"Target: {pr.get('url', '')}"]))
@@ -761,7 +822,7 @@ def run_pr(cfg: RunnerConfig, calls: Calls, flow: Flow, pr: dict, out_path: Path
             out_path.unlink()
         try:
             try:
-                logged_claude(calls, cfg, build_prompt(step, pr, out_path, head), log_name, step.name)
+                logged_claude(calls, cfg, build_prompt(step, pr, out_path, head, cfg.repo), log_name, step.name)
             finally:
                 _copy_step_report(cfg, log_name, step, out_path)
             new_count = _check_report(out_path, n, names)
@@ -840,9 +901,10 @@ def notify_pr(cfg: RunnerConfig, calls: Calls, step: Step, number: int) -> None:
     titles = [item["title"] for item in doc.get("critical") or []]
     pr = {"number": number, "title": doc.get("title", ""), "author": doc.get("author_name", ""),
           "url": doc.get("url", "")}
-    _send(cfg, calls, step, f"PR #{number}: {len(titles)} critical", f"{pr['title']} ({pr['author']})",
-          "; ".join(titles) or "nothing critical, looks approvable",
-          lambda: build_prompt(step, pr, reviews / f"{number}.md", doc.get("head", "")), log_name=str(number))
+    _send(cfg, calls, step, f"{short_name(cfg.repo)} #{number}: {len(titles)} critical",
+          f"{pr['title']} ({pr['author']})", "; ".join(titles) or "nothing critical, looks approvable",
+          lambda: build_prompt(step, pr, reviews / f"{number}.md", doc.get("head", ""), cfg.repo),
+          log_name=str(number))
 
 
 def alert(cfg: RunnerConfig, calls: Calls, notify_step: Step, text: str) -> None:
@@ -877,18 +939,17 @@ def _strike(cfg: RunnerConfig, calls: Calls, notify_step: Step, state: dict, n: 
     else:
         _forget_retry(state, n)
     if strikes == STRIKE_LIMIT:
-        _try_alert(cfg, calls, notify_step, f"couldn't review #{n} twice, skipping it", state, n, now)
+        _try_alert(cfg, calls, notify_step, f"couldn't review {short_name(cfg.repo)} #{n} twice, skipping it", state, n, now)
 
 
-def _held_last_ts(read_to, floor, prs: list):
-    """The Slack position that still re-reads every PR in prs; never below floor."""
-    stamps = [_ts_micros(p["slack_ts"]) - 1 for p in prs if p.get("slack_ts")]
-    if not read_to or not stamps:
-        return read_to
-    held = min([_ts_micros(read_to)] + stamps)
+def _held_last_ts(read_to, floor, stamps: list):
+    """The Slack position that still re-reads every message ts in stamps; never below floor."""
+    if not read_to:
+        return floor
+    held = min([_ts_micros(read_to)] + [_ts_micros(ts) - 1 for ts in stamps if ts])
     if floor and held < _ts_micros(floor):
         return floor
-    return _micros_ts(held)
+    return read_to if held == _ts_micros(read_to) else _micros_ts(held)
 
 
 def _set_last_ts(state: dict, value) -> None:
@@ -926,58 +987,135 @@ def _review_pr(cfg: RunnerConfig, calls: Calls, flow: Flow, pr: dict, state: dic
     return True
 
 
-def tick(cfg: RunnerConfig, calls: Calls, flow_dir: Path, now: datetime) -> str:
-    """One watcher pass over the saved flow; returns the watch-bar line."""
+def _save_shared(shared: Path, state: dict) -> None:
+    """Write only the shared keys, leaving anything else in the root state.json as it is."""
+    with STATE_LOCK:
+        path = Path(shared) / "state.json"
+        try:
+            on_disk = json.loads(path.read_text()) if path.exists() else {}
+        except (OSError, ValueError):
+            on_disk = {}
+        on_disk = on_disk if isinstance(on_disk, dict) else {}
+        for name in repos.SHARED_STATE_KEYS:
+            if state.get(name):
+                on_disk[name] = state[name]
+            else:
+                on_disk.pop(name, None)
+        _write_atomic(path, json.dumps(on_disk, indent=2))
+
+
+class _Books:
+    """Each target's state plus the shared one; a shared folder that is also a target's shares its dict."""
+
+    def __init__(self, targets: list, shared: Path):
+        self.targets = targets
+        self.shared_path = Path(shared)
+        self.states = []
+        by_path = {}
+        for cfg in targets:
+            where = os.path.abspath(str(cfg.reviews))
+            if where not in by_path:
+                by_path[where] = load_state(cfg.reviews)
+            self.states.append(by_path[where])
+        self._repo_states = [(Path(c.reviews), by_path[os.path.abspath(str(c.reviews))]) for c in targets]
+        self.shared_is_repo = os.path.abspath(str(shared)) in by_path
+        self.shared = by_path.get(os.path.abspath(str(shared))) or load_state(shared)
+
+    def save(self) -> None:
+        saved = set()
+        for path, state in self._repo_states:
+            if id(state) not in saved:
+                saved.add(id(state))
+                save_state(path, state)
+        if not self.shared_is_repo:
+            _save_shared(self.shared_path, self.shared)
+
+
+def _stalled(state: dict, field_name: str, now: datetime) -> bool:
+    """True when this stall should alert now; at most hourly per field_name."""
+    last = state.get(field_name)
+    if last and _aware(now) - _parse_time(last) < STALLED_ALERT_INTERVAL:
+        return False
+    state[field_name] = now.isoformat()
+    return True
+
+
+def tick(targets: list, calls: Calls, flow_dir: Path, now: datetime, shared: Path) -> str:
+    """One watcher pass of the saved flow over every target repo; returns the watch-bar line."""
     flow = load_flow(Path(flow_dir))
     problem = runnable_problem(flow)
     if problem:
         return f"flow: not run ({problem})"
+    if not targets:
+        return "flow: not run (Add a repo to watch)"
     find_step, notify_step = flow.steps[0], flow.steps[-1]
-    state = load_state(cfg.reviews)
-    state["last_tick_at"] = now.isoformat()
-    save_state(cfg.reviews, state)
-    read_from = state.get("last_ts")
+    books = _Books(targets, shared)
+    books.shared["last_tick_at"] = now.isoformat()
+    books.save()
+    read_from = books.shared.get("last_ts")
     try:
-        prs = find_prs(cfg, calls, find_step, state, now)
+        found = find_all(targets, calls, find_step, books.states, books.shared, now)
     except StepFailed as exc:
-        record_step_failure(state, None, find_step.name, str(exc), now)
-        last = state.get("slack_error_notified_at")
-        if not last or _aware(now) - _parse_time(last) >= STALLED_ALERT_INTERVAL:
-            state["slack_error_notified_at"] = now.isoformat()
-            _try_alert(cfg, calls, notify_step, f"can't read {source_label(find_step)}, watcher is stalled",
-                       state, None, now)
-        save_state(cfg.reviews, state)
+        record_step_failure(books.states[0], None, find_step.name, str(exc), now)
+        if _stalled(books.shared, "slack_error_notified_at", now):
+            _try_alert(targets[0], calls, notify_step, f"can't read {source_label(find_step)}, watcher is stalled",
+                       books.states[0], None, now)
+        books.save()
         return f"flow: {find_step.name} failed ({exc})"
-    read_to = state.get("last_ts")
-    _set_last_ts(state, _held_last_ts(read_to, read_from, prs))
-    save_state(cfg.reviews, state)
+
+    def name(i: int, number) -> str:
+        return f"{short_name(targets[i].repo)} #{number}" if len(targets) > 1 else f"#{number}"
+
+    for i, exc in found.errors.items():
+        cfg, state = targets[i], books.states[i]
+        record_step_failure(state, None, find_step.name, str(exc), now)
+        if _stalled(state, "find_error_notified_at", now):
+            _try_alert(cfg, calls, notify_step,
+                       f"can't read {source_label(find_step)} for {cfg.repo}, watcher is stalled", state, None, now)
+    if len(found.errors) == len(targets):
+        books.save()
+        reasons = [str(exc) if len(targets) == 1 else f"{short_name(targets[i].repo)}: {exc}"
+                   for i, exc in found.errors.items()]
+        return f"flow: {find_step.name} failed ({'; '.join(reasons)})"
+
+    read_to = books.shared.get("last_ts")
+    _set_last_ts(books.shared, _held_last_ts(read_to, read_from, [pr.get("slack_ts") for _, pr in found.chosen]))
+    books.save()
     reviewed, failed, busy = [], [], []
-    for pr in prs:
-        if not IN_FLIGHT.claim(int(pr["number"]), "watcher"):
-            busy.append(pr["number"])
+    for i, pr in found.chosen:
+        cfg, state, number = targets[i], books.states[i], int(pr["number"])
+        claim = pr_key(cfg.repo, number)
+        if not IN_FLIGHT.claim(claim, "watcher"):
+            busy.append((i, number))
             continue
-        if str(pr["number"]) in load_state(cfg.reviews)["reviewed"]:
-            IN_FLIGHT.release(int(pr["number"]))
+        if str(number) in load_state(cfg.reviews)["reviewed"]:
+            IN_FLIGHT.release(claim)
             continue
         try:
             ok = _review_pr(cfg, calls, flow, pr, state, now)
         except Exception as exc:
-            ok = str(pr["number"]) in state["reviewed"]
+            ok = str(number) in state["reviewed"]
             if ok:
-                record_step_failure(state, pr["number"], notify_step.name, f"unexpected error: {exc!r}", now)
+                record_step_failure(state, number, notify_step.name, f"unexpected error: {exc!r}", now)
             else:
-                _strike(cfg, calls, notify_step, state, int(pr["number"]), "Review", f"unexpected error: {exc!r}", now)
+                _strike(cfg, calls, notify_step, state, number, "Review", f"unexpected error: {exc!r}", now)
         finally:
-            IN_FLIGHT.release(int(pr["number"]))
-        (reviewed if ok else failed).append(pr["number"])
-        save_state(cfg.reviews, state)
-    retry = [p for p in prs if p["number"] in failed + busy and int(state["failures"].get(str(p["number"]), 0)) < STRIKE_LIMIT]
-    _set_last_ts(state, _held_last_ts(read_to, read_from, retry))
-    save_state(cfg.reviews, state)
+            IN_FLIGHT.release(claim)
+        (reviewed if ok else failed).append((i, number))
+        books.save()
+    again = set(failed + busy)
+    retry = [pr.get("slack_ts") for i, pr in found.chosen
+             if (i, int(pr["number"])) in again
+             and int(books.states[i]["failures"].get(str(pr["number"]), 0)) < STRIKE_LIMIT]
+    _set_last_ts(books.shared, _held_last_ts(read_to, read_from, retry))
+    books.save()
     parts = []
-    for label, numbers in (("reviewed ", reviewed), ("failed ", failed), ("busy ", busy), ("waiting: ", state.get("waiting", []))):
-        if numbers:
-            parts.append(label + ", ".join(f"#{n}" for n in numbers))
+    for label, entries in (("reviewed ", reviewed), ("failed ", failed), ("busy ", busy),
+                           ("waiting: ", found.waiting)):
+        if entries:
+            parts.append(label + ", ".join(name(i, n) for i, n in entries))
+    if found.errors:
+        parts.append(f"{find_step.name} failed: " + ", ".join(short_name(targets[i].repo) for i in found.errors))
     return "flow: " + ("; ".join(parts) if parts else "nothing new")
 
 
@@ -993,10 +1131,11 @@ class Trial:
     def _spawn(fn: Callable[[], None]) -> None:
         threading.Thread(target=fn, daemon=True).start()
 
-    _FIELDS = ("_state", "_number", "_pr", "_try_file", "_steps", "_started", "_doc", "_reason", "_posted")
+    _FIELDS = ("_state", "_cfg", "_number", "_pr", "_try_file", "_steps", "_started", "_doc", "_reason", "_posted")
 
     def _reset(self) -> None:
         self._state = "idle"
+        self._cfg = None
         self._number = None
         self._pr = None
         self._try_file = None
@@ -1019,11 +1158,13 @@ class Trial:
             problem = runnable_problem(flow)
             if problem:
                 raise RunnerError(problem)
-            if not IN_FLIGHT.claim(number, "try"):
-                raise RunnerError(f"#{number} is already running")
+            claim = pr_key(cfg.repo, number)
+            if not IN_FLIGHT.claim(claim, "try"):
+                raise RunnerError(f"{cfg.repo} #{number} is already running")
             previous = {name: getattr(self, name) for name in self._FIELDS}
             self._reset()
             self._state = "running"
+            self._cfg = cfg
             self._number = number
             self._try_file = self.try_path(cfg, number)
             self._steps = [{"name": s.name, "state": "pending", "seconds": None}
@@ -1031,7 +1172,7 @@ class Trial:
         try:
             pr = self._read_open_pr(cfg, calls, number)
         except BaseException:
-            IN_FLIGHT.release(number)
+            IN_FLIGHT.release(claim)
             with self._lock:
                 for name, value in previous.items():
                     setattr(self, name, value)
@@ -1044,7 +1185,7 @@ class Trial:
         try:
             self._start_thread(lambda: self._work(cfg, calls, flow, pr))
         except BaseException:
-            IN_FLIGHT.release(number)
+            IN_FLIGHT.release(claim)
             with self._lock:
                 self._reset()
             raise
@@ -1088,23 +1229,27 @@ class Trial:
         except Exception as exc:
             reason = f"unexpected error: {exc!r}"
         finally:
-            IN_FLIGHT.release(number)
+            IN_FLIGHT.release(pr_key(cfg.repo, number))
         with self._lock:
             self._state, self._doc, self._reason = state, doc, reason
             self._posted = posted_count(Path(cfg.reviews), number) if state == "done" else 0
 
     def status(self) -> dict:
         with self._lock:
-            return {"number": self._number, "state": self._state, "steps": [dict(s) for s in self._steps],
+            return {"repo": self._cfg.repo if self._cfg else None, "number": self._number, "state": self._state, "steps": [dict(s) for s in self._steps],
                     "doc": self._doc, "reason": self._reason, "posted_comments": self._posted}
 
     def keep(self, cfg: RunnerConfig, flow_dir: Path) -> dict:
         with self._lock:
             if self._state != "done":
                 raise RunnerError("nothing to keep")
+            if repos.key(cfg.repo) != repos.key(self._cfg.repo):
+                raise RunnerError(f"the try ran on {self._cfg.repo}")
+            cfg = self._cfg
             number, pr, doc = self._number, self._pr or {}, self._doc or {}
-            if not IN_FLIGHT.claim(number, "keep"):
-                raise RunnerError(f"#{number} is being reviewed right now")
+            claim = pr_key(cfg.repo, number)
+            if not IN_FLIGHT.claim(claim, "keep"):
+                raise RunnerError(f"{cfg.repo} #{number} is being reviewed right now")
             try:
                 try:
                     result = publish(cfg, load_flow(Path(flow_dir)), number, self.try_path(cfg, number))
@@ -1121,7 +1266,7 @@ class Trial:
                                                   f"{doc.get('critical_count', 0)} critical · "
                                                   f"{now.date().isoformat()} · [report]({number}.md) · kept from a Try")
             finally:
-                IN_FLIGHT.release(number)
+                IN_FLIGHT.release(claim)
             self._reset()
             return result
 

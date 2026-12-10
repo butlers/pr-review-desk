@@ -62,15 +62,31 @@ code, .mono { font-family: var(--font-mono); font-size: 0.86em; }
 .filters { display: flex; gap: 4px; padding: 10px; border-bottom: 1px solid var(--line); background: var(--sunken); }
 .filters button { flex: 1; font: inherit; font-size: 0.82rem; font-weight: 500; padding: 6px 8px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; }
 .filters button[aria-pressed="true"] { background: var(--surface); color: var(--fg); border-color: var(--line); }
-.queue ol { list-style: none; margin: 0; padding: 0; max-height: calc(100vh - 150px); overflow-y: auto; }
-.queue li + li { border-top: 1px solid var(--line); }
-.row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; width: 100%; text-align: left; padding: 12px 14px; background: transparent; border: 0; border-left: 3px solid transparent; font: inherit; color: inherit; cursor: pointer; }
+#queue { list-style: none; margin: 0; padding: 0; max-height: calc(100vh - 150px); overflow-y: auto; }
+.queue li.day + li.day { border-top: 1px solid var(--line); }
+.queue .day { display: flex; gap: 10px; padding: 8px 10px 8px 0; }
+.queue .rail { position: sticky; top: 0; align-self: flex-start; width: 62px; flex-shrink: 0; box-sizing: border-box; padding: 6px 8px 6px 12px; border-right: 2px solid var(--line); }
+.queue .rail h2 { margin: 0; font-family: var(--font-display); font-size: 0.9rem; line-height: 1.2; }
+.queue .rail span { display: block; font-size: 0.72rem; color: var(--muted); white-space: nowrap; }
+.queue .dayrows { list-style: none; margin: 0; padding: 0; flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.queue .dayrows > li { min-width: 0; }
+.row { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; box-sizing: border-box; text-align: left; padding: 6px 10px; background: transparent; border: 0; border-left: 3px solid transparent; border-radius: 6px; font: inherit; color: inherit; cursor: pointer; }
 .row:hover { background: var(--sunken); }
 .row[aria-current="true"] { background: var(--accent-soft); border-left-color: var(--accent); }
 .row .num { font-family: var(--font-mono); font-size: 0.78rem; color: var(--muted); }
-.row .ttl { grid-column: 1 / -1; font-weight: 500; font-size: 0.92rem; line-height: 1.35; overflow-wrap: anywhere; }
-.row .who { font-size: 0.8rem; color: var(--muted); }
-.row .done-mark { font-size: 0.75rem; color: var(--clear); font-weight: 600; }
+.row .ttl { flex: 1; min-width: 0; font-weight: 500; font-size: 0.86rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row .sdot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; background: var(--muted); }
+.row .sdot.crit { background: var(--crit); }
+.row .sdot.clear { background: var(--clear); }
+.row .sdot.approved, .row .sdot.fresh { background: var(--accent); }
+.row .sdot.merged { background: #7a4fcf; }
+.row .sdot.new { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent); }
+.row .rid { display: flex; align-items: center; gap: 4px 6px; flex-shrink: 0; white-space: nowrap; }
+.rtag { font-family: var(--font-mono); font-size: 0.74rem; font-weight: 500; text-transform: none; letter-spacing: 0; color: var(--fg); background: var(--sunken); border-radius: 4px; padding: 1px 6px; white-space: nowrap; }
+.rtag.off { font-family: var(--font-body); color: var(--muted); border: 1px dashed var(--line); background: transparent; }
+.repochips { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 10px 0; background: var(--sunken); }
+.repochips button { font: inherit; font-size: 0.8rem; padding: 3px 11px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--fg); cursor: pointer; font-variant-numeric: tabular-nums; }
+.repochips button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 600; box-shadow: inset 0 0 0 1px var(--accent); }
 
 .pill { display: inline-flex; align-items: center; gap: 5px; font-size: 0.75rem; font-weight: 600; padding: 2px 8px; border-radius: 999px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .pill::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
@@ -182,7 +198,7 @@ details.why .md { margin-top: 8px; font-size: 0.92rem; }
 @media (max-width: 860px) {
   .desk { grid-template-columns: minmax(0, 1fr); }
   .queue { position: static; }
-  .queue ol { max-height: 320px; }
+  #queue { max-height: 320px; }
   .shell { padding-inline: 16px; }
 }
 .topbar { width: 100%; max-width: 1280px; margin-inline: auto; }
@@ -207,7 +223,7 @@ body.mode-changes .shell { max-width: none; }
 body.mode-changes .desk { grid-template-columns: minmax(220px, 300px) minmax(0, 1fr); gap: 14px; }
 body.mode-changes .filetree { display: block; }
 body.mode-changes .queue { position: fixed; z-index: 30; top: 0; bottom: 0; left: 0; width: min(360px, 90vw); border-radius: 0 var(--radius) var(--radius) 0; transform: translateX(-102%); transition: transform 0.18s ease; box-shadow: 8px 0 30px rgba(0,0,0,0.35); }
-body.mode-changes .queue ol { max-height: calc(100vh - 60px); }
+body.mode-changes #queue { max-height: calc(100vh - 60px); }
 body.mode-changes.drawer-open .queue { transform: none; }
 .backdrop { display: none; }
 body.mode-changes.drawer-open .backdrop { display: block; position: fixed; inset: 0; z-index: 20; background: rgba(0,0,0,0.35); }
@@ -368,6 +384,26 @@ body.mode-flow .desk { display: none; }
 .frow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-top: 8px; font-size: 0.88rem; }
 .fswitch-row { display: flex; align-items: center; gap: 10px; margin-top: 10px; font-size: 0.88rem; cursor: pointer; width: fit-content; }
 .fhint { font-size: 0.8rem; color: var(--muted); }
+.frepo-intro { margin: 0 0 8px; }
+.frepos { border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.frepo-row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 2.4fr) minmax(0, 1.6fr) 44px 64px; gap: 12px; align-items: center; padding: 10px 14px; font-size: 0.86rem; }
+#frepos-rows .frepo-row, #frepos-rows .frepo-empty { border-top: 1px solid var(--line); }
+.frepo-row.off .frepo-name, .frepo-row.off .frepo-path { opacity: 0.55; }
+.frepo-headrow { padding-block: 7px; background: var(--quote); font-family: var(--font-display); text-transform: uppercase; letter-spacing: 0.06em; font-size: 0.72rem; font-weight: 600; color: var(--muted); }
+.frepo-name { font-family: var(--font-mono); font-size: 0.84rem; font-weight: 500; overflow-wrap: anywhere; }
+.frepo-path { font-family: var(--font-mono); font-size: 0.78rem; color: var(--muted); overflow-wrap: anywhere; }
+.frepo-status { min-width: 0; overflow-wrap: anywhere; }
+.frepo-ok { color: var(--clear); }
+.frepo-err { color: var(--crit); font-size: 0.84rem; overflow-wrap: anywhere; }
+.frepo-empty { padding: 12px 14px; }
+.frepo-row .linkbtn { justify-self: start; }
+.frepo-add { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 12px 14px; border-top: 1px solid var(--line); background: var(--quote); }
+.frepo-add label { font-size: 0.84rem; font-weight: 500; }
+.frepo-add .ftext { flex: 1 1 200px; min-width: 0; background: var(--surface); }
+.frepo-add .frepo-err { flex-basis: 100%; }
+.frepo-add .frepo-err:empty { display: none; }
+.flow-problem .linkbtn { color: inherit; font-size: inherit; font-weight: 600; }
+@media (max-width: 860px) { .frepo-row { grid-template-columns: minmax(0, 1fr) auto auto; } .frepo-headrow { display: none; } .frepo-row .frepo-path, .frepo-row .frepo-status { grid-column: 1 / -1; } }
 p.fhint { margin: 8px 0 0; }
 .fskills { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .fchip { display: inline-flex; align-items: center; gap: 4px; background: var(--accent-soft); color: var(--accent); border-radius: 999px; padding: 2px 4px 2px 10px; font-size: 0.8rem; font-weight: 500; }
@@ -431,6 +467,7 @@ button.fchip.ghost:hover { color: var(--accent); border-color: var(--accent); }
   <div class="desk">
     <div class="backdrop" data-drawer-close></div>
     <nav class="queue" aria-label="Reviewed pull requests">
+      <div class="repochips" id="repochips" role="group" aria-label="Repo" hidden></div>
       <div class="filters" role="group" aria-label="Filter">
         <button type="button" id="f-all" data-filter="all" aria-pressed="true">All</button>
         <button type="button" id="f-crit" data-filter="crit" aria-pressed="false">Needs comments</button>
@@ -456,7 +493,6 @@ button.fchip.ghost:hover { color: var(--accent); border-color: var(--accent); }
 <script>
 let TOKEN = "__DESK_TOKEN__";
 const CONFIG = __DESK_CONFIG__;
-const REPO = `https://github.com/${CONFIG.repo}`;
 const POLL_MS = 30000;
 const ARM_MS = 4000;
 const RECHECK_POLL_MS = 5000;
@@ -464,7 +500,7 @@ const state = { reviews: [], selected: null, filter: "all", renderedKey: null, s
   mode: "review", diffs: {}, fold: {}, treeFilter: "", activeFile: null,
   hl: {}, composer: null, reviewOpen: null, reviewBody: {}, reviewEvent: {},
   flow: null, flowError: null, flowSel: null, skills: null, skillsError: null, skillPop: false, skillQuery: "", drag: null,
-  trial: null, trialNote: null };
+  trial: null, trialNote: null, repoFilter: "", repos: null, reposError: null, repoAdd: { repo: "", checkout: "", error: "", busy: false }, tryRepo: null };
 const LANG_BY_EXT = { py: "python", js: "javascript", mjs: "javascript", cjs: "javascript", jsx: "javascript", ts: "typescript", tsx: "typescript", css: "css", scss: "scss", json: "json", yml: "yaml", yaml: "yaml", md: "markdown", sh: "bash", toml: "ini", ini: "ini", cfg: "ini", sql: "sql", xml: "xml", svg: "xml" };
 const LARGE_DIFF_LINES = 400;
 const GENERATED = [/(^|\/)migrations\/\d{4}_[^/]*\.py$/, /(^|\/)(poetry\.lock|package-lock\.json|webpack-stats\.json)$/, /(^|\/)(webpack_bundles|dist)\//, /\.min\.(js|css)$/, /\.(png|jpe?g|gif|svg|ico|pdf|woff2?)$/];
@@ -473,7 +509,20 @@ const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const md = (s) => (window.marked && window.DOMPurify ? DOMPurify.sanitize(marked.parse(s || "")) : `<p>${esc(s)}</p>`);
 const inlineMd = (s) => (window.marked && window.DOMPurify ? DOMPurify.sanitize(marked.parseInline(s || "")) : esc(s));
-const current = () => state.reviews.find((r) => r.number === state.selected);
+const current = () => state.reviews.find((r) => r.key === state.selected);
+const repoKey = (repo) => String(repo || "").toLowerCase();
+const shortRepo = (repo) => String(repo || "").split("/").pop();
+const prUrl = (r, action) => `/api/pr/${r.repo.split("/").map(encodeURIComponent).join("/")}/${r.number}/${action}`;
+const ghUrl = (r) => `https://github.com/${r.repo}/pull/${r.number}`;
+const logUrl = (repo, file) => `/api/logs/${String(repo).split("/").map(encodeURIComponent).join("/")}/${encodeURIComponent(file)}`;
+const reviewRepos = () => [...new Map(state.reviews.map((r) => [repoKey(r.repo), r.repo])).entries()];
+const multiRepo = () => reviewRepos().length > 1;
+const findReview = (repo, number) => state.reviews.find((r) => repoKey(r.repo) === repoKey(repo) && r.number === Number(number));
+function repoLabel(repo) {
+  const short = shortRepo(repo);
+  return reviewRepos().some(([k]) => k !== repoKey(repo) && shortRepo(k) === short.toLowerCase()) ? repo : short;
+}
+const repoTag = (r, full = false) => `<span class="rtag">${esc(full ? r.repo : repoLabel(r.repo))}</span>${r.watched === false ? `<span class="rtag off">not watched</span>` : ""}`;
 
 async function api(path, body, retried = false, keepalive = false) {
   const opts = body === undefined ? {} : { method: "POST", keepalive, headers: { "Content-Type": "application/json", "X-Desk-Token": TOKEN }, body: JSON.stringify(body) };
@@ -511,14 +560,31 @@ function itemSpot(r, c, i) {
   const v = verdictOf(r, i);
   return v ? { head: r.recheck.head, file: v.file, line: v.line } : { head: r.head, file: c.file, line: c.line };
 }
-const commentHref = (spot) => `${REPO}/blob/${encodeURIComponent(spot.head)}/${spot.file.split("/").map(encodeURIComponent).join("/")}#L${spot.line}`;
+const commentHref = (r, spot) => `https://github.com/${r.repo}/blob/${encodeURIComponent(spot.head)}/${spot.file.split("/").map(encodeURIComponent).join("/")}#L${spot.line}`;
 
 const prIsOpen = (r) => r.pr_state === "OPEN" || r.pr_state === "UNKNOWN" || !r.pr_state;
 const awaitingYou = (r) => prIsOpen(r) && !myApproval(r);
 
+function activeRepoFilter() {
+  return state.repoFilter && multiRepo() && state.reviews.some((r) => repoKey(r.repo) === state.repoFilter) ? state.repoFilter : "";
+}
+
 function visible() {
-  if (state.filter === "all") return state.reviews;
-  return state.reviews.filter((r) => awaitingYou(r) && (state.filter === "crit" ? openCount(r) > 0 : openCount(r) === 0));
+  const repo = activeRepoFilter();
+  const rows = repo ? state.reviews.filter((r) => repoKey(r.repo) === repo) : state.reviews;
+  if (state.filter === "all") return rows;
+  return rows.filter((r) => awaitingYou(r) && (state.filter === "crit" ? openCount(r) > 0 : openCount(r) === 0));
+}
+
+function renderRepoChips() {
+  const box = $("#repochips");
+  const repos = reviewRepos();
+  box.hidden = repos.length < 2;
+  if (box.hidden) return (box.innerHTML = "");
+  const active = activeRepoFilter();
+  const chip = (key, label, n) => `<button type="button" data-repo-chip="${esc(key)}" aria-pressed="${active === key}">${esc(label)} · ${n}</button>`;
+  box.innerHTML = chip("", "All repos", state.reviews.length) +
+    repos.map(([key, repo]) => chip(key, repoLabel(repo), state.reviews.filter((r) => repoKey(r.repo) === key).length)).join("");
 }
 
 function prStatePill(r) {
@@ -537,16 +603,54 @@ function renderTally() {
     : `<span>No reviews yet</span>`;
 }
 
+function dayOf(iso, now = new Date()) {
+  const d = new Date(iso);
+  if (isNaN(d)) return { key: "unknown", name: "Earlier", sub: "" };
+  const start = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const ago = Math.round((start(now) - start(d)) / 86400000);
+  const date = d.toLocaleDateString([], { day: "numeric", month: "short", ...(d.getFullYear() !== now.getFullYear() ? { year: "numeric" } : {}) });
+  return { key: String(start(d)), name: ago <= 0 ? "Today" : d.toLocaleDateString([], { weekday: "short" }), sub: date };
+}
+
+function rowStatus(r) {
+  const open = openCount(r);
+  if (r.pr_state === "MERGED") return ["merged", "Merged"];
+  if (r.pr_state === "CLOSED") return ["muted", "Closed"];
+  if (rechecking(r)) return ["fresh", "Re-checking…"];
+  if (myApproval(r)) return ["approved", "Approved"];
+  if (!r.critical_count) return ["clear", "Clean"];
+  return open ? ["crit", `${open} open`] : ["muted", "All handled"];
+}
+
+function queueRow(r, tags) {
+  const [cls, label] = rowStatus(r);
+  const fresh = hasNewCommits(r) && r.critical_count && prIsOpen(r);
+  const status = label + (fresh ? " · new commits" : "");
+  const hover = [`${r.repo} #${r.number}`, r.title, `${r.author_login} · ${reviewedLabel(r.reviewed_at)}`, status].join("\n");
+  return `<li><button type="button" class="row" data-pr="${esc(r.key)}" aria-current="${r.key === state.selected}" title="${esc(hover)}">
+      <span class="rid">${tags || r.watched === false ? repoTag(r) : ""}<span class="num">#${r.number}</span></span>
+      <span class="ttl">${esc(r.title)}</span>
+      <span class="sdot ${cls}${fresh ? " new" : ""}" role="img" aria-label="${esc(status)}"></span>
+    </button></li>`;
+}
+
 function renderQueue() {
+  renderRepoChips();
   const rows = visible();
-  $("#queue").innerHTML = rows.length
-    ? rows.map((r) => `<li><button type="button" class="row" data-pr="${r.number}" aria-current="${r.number === state.selected}">
-        <span class="num">#${r.number}</span>${pill(r)}
-        <span class="ttl">${esc(r.title)}</span>
-        <span class="who">${esc(r.author_login)} · ${esc(reviewedLabel(r.reviewed_at))}</span>
-        ${prStatePill(r) || (rechecking(r) ? `<span class="pill fresh">Re-checking…</span>` : hasNewCommits(r) && r.critical_count ? `<span class="pill fresh">New commits</span>` : myApproval(r) ? `<span class="done-mark">Approved</span>` : "")}
-      </button></li>`).join("")
-    : `<li class="empty">${state.filter === "all" ? "No reviews yet." : "Nothing waiting on you here. Approved, merged and closed PRs are under All."}</li>`;
+  const tags = multiRepo();
+  if (!rows.length) {
+    $("#queue").innerHTML = `<li class="empty">${state.filter === "all" ? "No reviews yet." : "Nothing waiting on you here. Approved, merged and closed PRs are under All."}</li>`;
+    return;
+  }
+  const now = new Date();
+  const days = [];
+  for (const r of rows) {
+    const day = dayOf(r.reviewed_at, now);
+    if (days.length && days[days.length - 1].key === day.key) days[days.length - 1].rows.push(r);
+    else days.push({ ...day, rows: [r] });
+  }
+  $("#queue").innerHTML = days.map((d) => `<li class="day"><div class="rail"><h2>${esc(d.name)}</h2><span>${esc(d.sub)}</span></div>
+    <ol class="dayrows" aria-label="${esc(d.name === "Today" ? `Today, ${d.sub}` : d.sub)}">${d.rows.map((r) => queueRow(r, tags)).join("")}</ol></li>`).join("");
 }
 
 function ticketPanel(t) {
@@ -566,7 +670,7 @@ function statusPill(s) {
 }
 
 function myApproval(r) {
-  const s = state.status[r.number];
+  const s = state.status[r.key];
   const verdict = s && !s.error ? s.my_review : r.my_review;
   const approvedHere = r.desk?.approved_url && (!verdict || (r.desk.approved_at || "") > (verdict.submitted_at || ""));
   if (approvedHere) return { url: r.desk.approved_url };
@@ -574,7 +678,7 @@ function myApproval(r) {
 }
 
 function approveBlock(r) {
-  const s = state.status[r.number];
+  const s = state.status[r.key];
   const approval = myApproval(r);
   if (approval) return `<div class="approve"><span class="pill clear">You approved this on GitHub</span>${approval.url ? `<a href="${esc(approval.url)}" target="_blank" rel="noopener">View approval</a>` : ""}</div>`;
   if (!s) return `<div class="approve"><span class="note">Checking whether you've already approved…</span></div>`;
@@ -613,7 +717,7 @@ function itemCard(r, c, i, preview = false) {
   const posted = Boolean(saved.posted_url);
   const verdict = verdictOf(r, i)?.verdict;
   const spot = itemSpot(r, c, i);
-  if (verdict === "addressed" && !state.expanded.has(`${r.number}:${i}`)) {
+  if (verdict === "addressed" && !state.expanded.has(`${r.key}:${i}`)) {
     return `<article class="item addressed" data-item="${i}">
       <h3><span class="n">${i + 1}</span><span>${esc(c.title)}</span></h3>
       <div class="dismissed-bar"><span class="pill clear">Addressed</span><button type="button" class="btn" data-expand="${i}">Show</button></div>
@@ -633,7 +737,7 @@ function itemCard(r, c, i, preview = false) {
     <h3><span class="n">${i + 1}</span><span>${esc(c.title)}</span></h3>
     ${verdictLine(r, i)}
     <div class="code"${preview ? "" : ` id="code-${i}"`}>
-      <div class="code-head"><a href="${commentHref(spot)}" target="_blank" rel="noopener">${esc(spot.file)}:${spot.line}</a>${verdict === "addressed" ? `<button type="button" class="linkbtn" data-collapse="${i}">Hide</button>` : ""}</div>
+      <div class="code-head">${r.repo ? `<a href="${esc(commentHref(r, spot))}" target="_blank" rel="noopener">${esc(spot.file)}:${spot.line}</a>` : `<span>${esc(spot.file)}:${spot.line}</span>`}${verdict === "addressed" ? `<button type="button" class="linkbtn" data-collapse="${i}">Hide</button>` : ""}</div>
       ${preview ? "" : `<div class="code-body"><div class="state">Loading code…</div></div>`}
     </div>
     <div class="composer">
@@ -674,13 +778,13 @@ function renderDetail() {
   const items = r.critical || [];
   $("#detail").innerHTML = `
     <section class="card pr-head">
-      <p class="eyebrow"><span>#${r.number}</span><span id="gh-status">${statusPill(state.status[r.number])}</span></p>
+      <p class="eyebrow">${repoTag(r, true)}<span>#${r.number}</span><span id="gh-status">${statusPill(state.status[r.key])}</span></p>
       <h2>${esc(r.title)}</h2>
       <div class="meta">
         <span>${esc(r.author_name)} (${esc(r.author_login)})</span>
         <span>Reviewed ${esc(reviewedLabel(r.reviewed_at))}</span>
         <span class="mono">${esc((checkedHead(r) || "").slice(0, 9))}</span>
-        <a href="${esc(r.url)}" target="_blank" rel="noopener">Open on GitHub</a>
+        <a href="${esc(ghUrl(r))}" target="_blank" rel="noopener">Open on GitHub</a>
       </div>
       ${ticketPanel(r.linear)}
       ${r.tldr_md ? `<div class="tldr"><p class="eyebrow">TL;DR</p><div class="md">${md(r.tldr_md)}</div></div>` : ""}
@@ -692,8 +796,8 @@ function renderDetail() {
     ${reportBodyHtml(r)}
   `;
   state.renderedKey = renderKey(r);
-  items.forEach((_, i) => loadSnippet(r.number, i));
-  loadStatus(r.number);
+  items.forEach((_, i) => loadSnippet(r, i));
+  loadStatus(r);
 }
 
 const diffKey = (n, path) => `${n}:${path}`;
@@ -708,7 +812,7 @@ function openFindings(r, diff) {
 }
 
 function isFolded(r, diff, f) {
-  const override = state.fold[diffKey(r.number, f.path)];
+  const override = state.fold[diffKey(r.key, f.path)];
   if (override !== undefined) return override;
   return viewedFiles(r, diff).has(f.path) || startsFolded(f);
 }
@@ -829,7 +933,7 @@ const lineComments = (r) => r.desk?.line_comments || [];
 const pendingDrafts = (r) => lineComments(r).filter((c) => c.status === "draft");
 const composerOn = (r, path, hi) => {
   const c = state.composer;
-  return c && !c.editId && c.n === r.number && c.path === path && c.hunk === hi;
+  return c && !c.editId && c.n === r.key && c.path === path && c.hunk === hi;
 };
 const inComposerRange = (r, path, hi, li) => composerOn(r, path, hi) && li >= state.composer.startIdx && li <= state.composer.endIdx;
 const sideOf = (l) => (l.k === "del" ? "LEFT" : "RIGHT");
@@ -837,7 +941,7 @@ const lineOf = (l) => (l.k === "del" ? l.o : l.n);
 
 function composerSpot(r) {
   const c = state.composer;
-  const f = state.diffs[r.number].files.find((x) => x.path === c.path);
+  const f = state.diffs[r.key].files.find((x) => x.path === c.path);
   const lines = f.hunks[c.hunk].lines;
   const start = lines[c.startIdx], end = lines[c.endIdx];
   const spot = { path: c.path, head: c.head, side: sideOf(end), line: lineOf(end) };
@@ -897,7 +1001,7 @@ function fileBlock(r, diff, f, idx, findings, viewed) {
     if (f.binary) body = `<div class="state">Binary file, not shown.</div>`;
     else if (!f.hunks.length) body = `<div class="state">No content changes${f.status === "renamed" ? " (rename only)" : ""}.</div>`;
     else body = `<table class="diff">${diffRows(r, diff, f, marks)}</table>`;
-  } else if (startsFolded(f) && state.fold[diffKey(r.number, f.path)] === undefined && !viewed.has(f.path) && !f.binary) {
+  } else if (startsFolded(f) && state.fold[diffKey(r.key, f.path)] === undefined && !viewed.has(f.path) && !f.binary) {
     body = `<div class="state">${GENERATED.some((re) => re.test(f.path)) ? "Generated or migration file" : `Large diff (${fileSize(f)} lines)`}, collapsed. <button type="button" class="btn" data-fold="${esc(f.path)}">Load diff</button></div>`;
   }
   return `<section class="dfile ${folded ? "folded" : ""}" id="df-${idx}" data-path="${esc(f.path)}">
@@ -953,7 +1057,7 @@ function renderTree(r, diff) {
 }
 
 function reviewPanel(r) {
-  const n = r.number;
+  const n = r.key;
   const event = state.reviewEvent[n] || "COMMENT";
   const drafts = pendingDrafts(r).length;
   const opt = (value, label, hint) => `<label><input type="radio" name="rv-event" value="${value}" ${event === value ? "checked" : ""}> ${label}<small>${hint}</small></label>`;
@@ -977,8 +1081,8 @@ function changesHead(r, diff) {
   return `<section class="card changes-head" id="changes-head">
     <div class="line1">
       <span class="prnav"><button type="button" class="btn" data-drawer title="Show the PR queue (q)">☰ Queue</button><button type="button" class="btn" data-step="-1" title="Previous PR ([)">‹</button><span id="pr-pos"></span><button type="button" class="btn" data-step="1" title="Next PR (])">›</button></span>
-      <span class="mono">#${r.number}</span>${prStatePill(r) || `<span id="gh-status">${statusPill(state.status[r.number])}</span>`}${pill(r)}
-      <span class="rv-wrap"><button type="button" class="btn primary" data-review-toggle ${reviewable ? "" : `disabled title="This PR is ${esc(r.pr_state.toLowerCase())}"`}>Finish review${drafts ? `<span class="cnt">${drafts}</span>` : ""}</button>${state.reviewOpen === r.number && reviewable ? reviewPanel(r) : ""}</span>
+      ${repoTag(r, true)}<span class="mono">#${r.number}</span>${prStatePill(r) || `<span id="gh-status">${statusPill(state.status[r.key])}</span>`}${pill(r)}
+      <span class="rv-wrap"><button type="button" class="btn primary" data-review-toggle ${reviewable ? "" : `disabled title="This PR is ${esc(r.pr_state.toLowerCase())}"`}>Finish review${drafts ? `<span class="cnt">${drafts}</span>` : ""}</button>${state.reviewOpen === r.key && reviewable ? reviewPanel(r) : ""}</span>
     </div>
     <h2>${esc(r.title)}</h2>
     <div class="meta">
@@ -986,7 +1090,7 @@ function changesHead(r, diff) {
       ${diff ? `<span><span class="add-n">+${adds}</span> <span class="del-n">−${dels}</span> · ${diff.files.length} file${diff.files.length === 1 ? "" : "s"}</span>
       <span class="mono" title="Diffed against ${esc(diff.base)} at ${esc(diff.merge_base.slice(0, 9))}">${esc(diff.base)} ← ${esc(diff.head.slice(0, 9))}</span>
       ${newer ? `<span class="newer">Newer than the review (${esc(r.head.slice(0, 9))})</span>` : ""}` : ""}
-      <a href="${esc(r.url)}/files" target="_blank" rel="noopener">Open on GitHub</a>
+      <a href="${esc(ghUrl(r))}/files" target="_blank" rel="noopener">Open on GitHub</a>
     </div>
   </section>`;
 }
@@ -997,13 +1101,13 @@ function measureHead() {
 }
 
 function renderChanges(r) {
-  const diff = state.diffs[r.number];
+  const diff = state.diffs[r.key];
   state.renderedKey = renderKey(r);
-  if (diff?.head && r.current_head && diff.head !== r.current_head) return loadDiff(r.number);
+  if (diff?.head && r.current_head && diff.head !== r.current_head) return loadDiff(r);
   if (!diff || diff.loading || diff.error) {
     $("#filetree").innerHTML = diff?.error ? "" : `<div class="viewed-count">Loading files…</div>`;
     $("#detail").innerHTML = changesHead(r, null) + `<div class="card"><div class="state">${diff?.error ? `Couldn't load the diff: ${esc(diff.error)} <button type="button" class="btn" data-retry-diff>Try again</button>` : `<span class="spin"></span>Loading the diff…`}</div></div>`;
-    if (!diff) loadDiff(r.number);
+    if (!diff) loadDiff(r);
     return;
   }
   const findings = openFindings(r, diff);
@@ -1019,19 +1123,20 @@ function renderChanges(r) {
   window.scrollTo(0, scroll);
   const text = $("#lc-text");
   if (text && state.composer?.focus) { text.focus({ preventScroll: true }); text.setSelectionRange(text.value.length, text.value.length); state.composer.focus = false; }
-  if (!state.status[r.number] && !prStatePill(r)) loadStatus(r.number);
+  if (!state.status[r.key] && !prStatePill(r)) loadStatus(r);
 }
 
-async function loadDiff(number) {
-  state.diffs[number] = { loading: true };
-  try { state.diffs[number] = await api(`/api/pr/${number}/diff`); }
-  catch (e) { state.diffs[number] = { error: e.message }; }
-  if (state.selected === number && state.mode === "changes") renderDetail();
+async function loadDiff(r) {
+  const key = r.key;
+  state.diffs[key] = { loading: true };
+  try { state.diffs[key] = await api(prUrl(r, "diff")); }
+  catch (e) { state.diffs[key] = { error: e.message }; }
+  if (state.selected === key && state.mode === "changes") renderDetail();
 }
 
 function updateModeCounts() {
   const r = current();
-  const files = r && state.diffs[r.number]?.files;
+  const files = r && state.diffs[r.key]?.files;
   $("#mode-count-review").textContent = r && r.critical_count ? String(openCount(r)) : "";
   $("#mode-count-changes").textContent = files ? String(files.length) : "";
 }
@@ -1043,7 +1148,7 @@ function setMode(mode) {
   try { localStorage.setItem("desk-mode", mode); } catch (e) {}
   applyMode();
   renderDetail();
-  if (mode === "flow") loadFlow();
+  if (mode === "flow") { loadFlow(); loadRepos(); }
   window.scrollTo(0, 0);
 }
 
@@ -1058,7 +1163,7 @@ function applyMode() {
 
 function updateRail() {
   const rows = visible();
-  const at = rows.findIndex((r) => r.number === state.selected);
+  const at = rows.findIndex((r) => r.key === state.selected);
   const pos = $("#pr-pos");
   if (pos) pos.textContent = at >= 0 ? `${at + 1} of ${rows.length}` : `${rows.length} in queue`;
 }
@@ -1066,9 +1171,9 @@ function updateRail() {
 function stepPr(delta) {
   const rows = visible();
   if (!rows.length) return;
-  const at = rows.findIndex((r) => r.number === state.selected);
+  const at = rows.findIndex((r) => r.key === state.selected);
   const next = rows[Math.min(rows.length - 1, Math.max(0, at < 0 ? 0 : at + delta))];
-  if (next && next.number !== state.selected) { select(next.number); window.scrollTo(0, 0); }
+  if (next && next.key !== state.selected) { select(next.key); window.scrollTo(0, 0); }
 }
 
 function stepFile(delta) {
@@ -1086,10 +1191,10 @@ function markActive(path) {
 }
 
 async function setViewed(r, path, viewed) {
-  const diff = state.diffs[r.number];
-  state.fold[diffKey(r.number, path)] = viewed;
-  try { replaceReview(r.number, await api(`/api/pr/${r.number}/viewed`, { head: diff.head, path, viewed })); }
-  catch (e) { delete state.fold[diffKey(r.number, path)]; alertInline(e.message); }
+  const diff = state.diffs[r.key];
+  state.fold[diffKey(r.key, path)] = viewed;
+  try { replaceReview(r.key, await api(prUrl(r, `viewed`), { head: diff.head, path, viewed })); }
+  catch (e) { delete state.fold[diffKey(r.key, path)]; alertInline(e.message); }
   renderDetail();
   if (viewed) {
     const el = document.querySelector(`.dfile[data-path="${CSS.escape(path)}"]`);
@@ -1104,7 +1209,7 @@ function alertInline(message) {
 
 function openComposer(tr, extend = false, anchor = null) {
   const r = current();
-  const diff = state.diffs[r.number];
+  const diff = state.diffs[r.key];
   const path = tr.closest(".dfile").dataset.path;
   const hunk = Number(tr.dataset.hunk);
   const idx = Number(tr.dataset.idx);
@@ -1115,7 +1220,7 @@ function openComposer(tr, extend = false, anchor = null) {
   }
   if (c?.text?.trim() && !inComposerRange(r, path, hunk, idx)) return $("#lc-text")?.focus();
   const from = anchor ?? idx;
-  state.composer = { n: r.number, path, hunk, anchorIdx: from, startIdx: Math.min(from, idx), endIdx: Math.max(from, idx), head: diff.head, text: c?.text || "", focus: true };
+  state.composer = { n: r.key, path, hunk, anchorIdx: from, startIdx: Math.min(from, idx), endIdx: Math.max(from, idx), head: diff.head, text: c?.text || "", focus: true };
   renderDetail();
 }
 
@@ -1160,7 +1265,7 @@ async function saveComposer(kind, button) {
   if (button) button.disabled = true;
   try {
     const payload = kind === "edit" ? { id: c.editId, body } : { ...composerSpot(r), body };
-    replaceReview(r.number, await api(`/api/pr/${r.number}/${kind === "single" ? "comment" : "drafts"}`, payload));
+    replaceReview(r.key, await api(prUrl(r, `${kind === "single" ? "comment" : "drafts"}`), payload));
     state.composer = null;
     renderDetail();
   } catch (e) {
@@ -1175,11 +1280,11 @@ async function submitReview(button) {
   button.disabled = true;
   button.textContent = "Submitting…";
   try {
-    replaceReview(r.number, await api(`/api/pr/${r.number}/review`, { event: state.reviewEvent[r.number] || "COMMENT", body: (state.reviewBody[r.number] || "").trim() }));
+    replaceReview(r.key, await api(prUrl(r, `review`), { event: state.reviewEvent[r.key] || "COMMENT", body: (state.reviewBody[r.key] || "").trim() }));
     state.reviewOpen = null;
-    delete state.reviewBody[r.number];
-    delete state.reviewEvent[r.number];
-    delete state.status[r.number];
+    delete state.reviewBody[r.key];
+    delete state.reviewEvent[r.key];
+    delete state.status[r.key];
     renderQueue();
     renderTally();
     renderDetail();
@@ -1194,7 +1299,7 @@ async function submitReview(button) {
 async function handleChangesClick(e) {
   if (e.target.closest("[data-review-toggle]")) {
     const r = current();
-    state.reviewOpen = state.reviewOpen === r.number ? null : r.number;
+    state.reviewOpen = state.reviewOpen === r.key ? null : r.key;
     renderDetail();
     if (state.reviewOpen) $("#rv-body")?.focus({ preventScroll: true });
     return true;
@@ -1212,7 +1317,7 @@ async function handleChangesClick(e) {
   if (edit) {
     const r = current();
     const c = lineComments(r).find((x) => x.id === edit.dataset.lcEdit);
-    state.composer = { n: r.number, editId: c.id, path: c.path, head: c.head, text: c.body, focus: true };
+    state.composer = { n: r.key, editId: c.id, path: c.path, head: c.head, text: c.body, focus: true };
     renderDetail();
     return true;
   }
@@ -1220,7 +1325,7 @@ async function handleChangesClick(e) {
   if (del) {
     arm(del, "Delete?", async () => {
       const r = current();
-      try { replaceReview(r.number, await api(`/api/pr/${r.number}/drafts`, { id: del.dataset.lcDelete, delete: true })); renderDetail(); }
+      try { replaceReview(r.key, await api(prUrl(r, `drafts`), { id: del.dataset.lcDelete, delete: true })); renderDetail(); }
       catch (err) { alertInline(err.message); }
     });
     return true;
@@ -1231,23 +1336,25 @@ async function handleChangesClick(e) {
   return false;
 }
 
-async function loadSnippet(number, i) {
+async function loadSnippet(r, i) {
   const box = document.querySelector(`#code-${i} .code-body`);
+  if (!box) return;
   try {
-    const s = await api(`/api/pr/${number}/snippet?i=${i}`);
-    if (state.selected !== number || !box.isConnected) return;
+    const s = await api(prUrl(r, `snippet?i=${i}`));
+    if (state.selected !== r.key || !box.isConnected) return;
     box.innerHTML = `<table>${s.lines.map((l) => `<tr class="${l.n === s.target ? "hit" : ""}"><td class="ln">${l.n}</td><td class="src">${esc(l.text) || " "}</td></tr>`).join("")}</table>`;
   } catch (e) {
     if (box.isConnected) box.innerHTML = `<div class="state">Couldn't load the code: ${esc(e.message)}</div>`;
   }
 }
 
-async function loadStatus(number) {
-  try { state.status[number] = await api(`/api/pr/${number}/status`); }
-  catch (e) { state.status[number] = { error: e.message }; }
-  if (state.selected !== number) return;
+async function loadStatus(pr) {
+  const key = pr.key;
+  try { state.status[key] = await api(prUrl(pr, "status")); }
+  catch (e) { state.status[key] = { error: e.message }; }
+  if (state.selected !== key) return;
   const slot = $("#gh-status");
-  if (slot) slot.innerHTML = statusPill(state.status[number]);
+  if (slot) slot.innerHTML = statusPill(state.status[key]);
   const r = current();
   if (r && $("#approve-slot") && !$("#approve-note")?.value) $("#approve-slot").innerHTML = approveBlock(r);
   renderQueue();
@@ -1256,19 +1363,21 @@ async function loadStatus(number) {
 
 const renderKey = (r) => JSON.stringify([state.mode, r.head, r.reviewed_at, r.critical_count, r.linear, r.desk, r.recheck, r.recheck_job, r.current_head, r.pr_state, [...state.expanded]]);
 
-function select(number) {
-  state.selected = number;
+function select(key) {
+  state.selected = key;
   state.activeFile = null;
   document.body.classList.remove("drawer-open");
-  try { history.replaceState(null, "", `#pr${number}`); } catch (e) {}
+  const r = current();
+  if (r && activeRepoFilter() && repoKey(r.repo) !== activeRepoFilter()) state.repoFilter = "";
+  try { history.replaceState(null, "", r ? `#${r.repo}/${r.number}` : location.pathname); } catch (e) {}
   renderQueue();
   updateRail();
   renderDetail();
   if (window.matchMedia("(max-width: 860px)").matches) $("#detail").scrollIntoView({ block: "start" });
 }
 
-function replaceReview(number, desk) {
-  const r = state.reviews.find((x) => x.number === number);
+function replaceReview(key, desk) {
+  const r = state.reviews.find((x) => x.key === key);
   if (r) r.desk = desk;
 }
 
@@ -1297,7 +1406,7 @@ function scheduleSave(i, text) {
   saveTimers[i] = setTimeout(async () => {
     const note = $(`#note-${i}`);
     try {
-      replaceReview(r.number, await api(`/api/pr/${r.number}/items/${i}`, { body: text }));
+      replaceReview(r.key, await api(prUrl(r, `items/${i}`), { body: text }));
       state.renderedKey = renderKey(current());
       if (note) { note.className = "note"; note.textContent = "Edit saved"; }
     } catch (e) {
@@ -1343,7 +1452,7 @@ document.addEventListener("input", (e) => {
   if (e.target.id === "tree-filter") {
     state.treeFilter = e.target.value;
     const r = current();
-    if (r && state.diffs[r.number]?.files) renderTree(r, state.diffs[r.number]);
+    if (r && state.diffs[r.key]?.files) renderTree(r, state.diffs[r.key]);
     return;
   }
   const ta = e.target.closest("[data-body]");
@@ -1356,7 +1465,7 @@ document.addEventListener("click", async (e) => {
   const failedPr = e.target.closest("[data-wpr]");
   if (failedPr) {
     if (state.mode === "flow") setMode("review");
-    return select(Number(failedPr.dataset.wpr));
+    return select(failedPr.dataset.wpr);
   }
   if (state.mode === "changes" && e.target.closest("#detail") && await handleChangesClick(e)) return;
   const modeBtn = e.target.closest("[data-mode], [data-mode-to]");
@@ -1374,8 +1483,8 @@ document.addEventListener("click", async (e) => {
   const gotoFile = e.target.closest("[data-goto-file]");
   if (gotoFile) {
     const r = current();
-    const f = state.diffs[r.number].files[Number(gotoFile.dataset.gotoFile)];
-    if (isFolded(r, state.diffs[r.number], f)) { state.fold[diffKey(r.number, f.path)] = false; renderDetail(); }
+    const f = state.diffs[r.key].files[Number(gotoFile.dataset.gotoFile)];
+    if (isFolded(r, state.diffs[r.key], f)) { state.fold[diffKey(r.key, f.path)] = false; renderDetail(); }
     $(`#df-${gotoFile.dataset.gotoFile}`)?.scrollIntoView({ block: "start" });
     return markActive(f.path);
   }
@@ -1384,13 +1493,23 @@ document.addEventListener("click", async (e) => {
   const foldBtn = e.target.closest("[data-fold]");
   if (foldBtn) {
     const r = current();
-    const diff = state.diffs[r.number];
+    const diff = state.diffs[r.key];
     const f = diff.files.find((x) => x.path === foldBtn.dataset.fold);
-    state.fold[diffKey(r.number, f.path)] = !isFolded(r, diff, f);
+    state.fold[diffKey(r.key, f.path)] = !isFolded(r, diff, f);
     return renderDetail();
   }
   const row = e.target.closest(".row");
-  if (row) return select(Number(row.dataset.pr));
+  if (row) return select(row.dataset.pr);
+
+  const repoChip = e.target.closest("[data-repo-chip]");
+  if (repoChip) {
+    state.repoFilter = repoChip.dataset.repoChip;
+    try { localStorage.setItem("desk-repo", state.repoFilter); } catch (err) {}
+    const rows = visible();
+    if (rows.length && !rows.some((r) => r.key === state.selected)) return select(rows[0].key);
+    renderQueue();
+    return updateRail();
+  }
 
   const filterBtn = e.target.closest("[data-filter]");
   if (filterBtn) {
@@ -1412,7 +1531,7 @@ document.addEventListener("click", async (e) => {
     const r = current();
     if (!r) return;
     ghosttyBtn.disabled = true; ghosttyBtn.textContent = "Opening…";
-    try { await api(`/api/pr/${r.number}/terminal`, {}); ghosttyBtn.textContent = "Opened"; ghosttyBtn.classList.add("done"); }
+    try { await api(prUrl(r, `terminal`), {}); ghosttyBtn.textContent = "Opened"; ghosttyBtn.classList.add("done"); }
     catch (err) { ghosttyBtn.textContent = "Couldn't open"; ghosttyBtn.title = err.message; }
     return setTimeout(() => { ghosttyBtn.disabled = false; ghosttyBtn.textContent = "Open in Ghostty"; ghosttyBtn.classList.remove("done"); }, 2000);
   }
@@ -1439,7 +1558,7 @@ document.addEventListener("click", async (e) => {
     const r = current();
     recheckBtn.disabled = true;
     try {
-      r.recheck_job = await api(`/api/pr/${r.number}/recheck`, {});
+      r.recheck_job = await api(prUrl(r, `recheck`), {});
     } catch (err) {
       r.recheck_job = { running: false, error: err.message };
     }
@@ -1461,7 +1580,7 @@ document.addEventListener("click", async (e) => {
     const i = dismissBtn.dataset.dismiss;
     dismissBtn.disabled = true;
     try {
-      replaceReview(r.number, await api(`/api/pr/${r.number}/items/${i}/dismiss`, { dismissed: dismissBtn.dataset.value === "true" }));
+      replaceReview(r.key, await api(prUrl(r, `items/${i}/dismiss`), { dismissed: dismissBtn.dataset.value === "true" }));
       renderQueue();
       renderTally();
       renderDetail();
@@ -1484,7 +1603,7 @@ document.addEventListener("click", async (e) => {
       postBtn.disabled = true;
       postBtn.textContent = "Posting…";
       try {
-        replaceReview(r.number, await api(`/api/pr/${r.number}/items/${i}/post`, { body: text }));
+        replaceReview(r.key, await api(prUrl(r, `items/${i}/post`), { body: text }));
         renderDetail();
       } catch (err) {
         postBtn.disabled = false;
@@ -1499,14 +1618,14 @@ document.addEventListener("click", async (e) => {
 
   const approveBtn = e.target.closest("[data-approve]");
   if (approveBtn) {
-    return arm(approveBtn, `Approve #${state.selected}?`, async () => {
+    return arm(approveBtn, `Approve ${repoLabel(current()?.repo)} #${current()?.number}?`, async () => {
       const r = current();
       const msg = $("#approve-msg");
       approveBtn.disabled = true;
       approveBtn.textContent = "Approving…";
       try {
-        replaceReview(r.number, await api(`/api/pr/${r.number}/approve`, { body: $("#approve-note").value.trim() }));
-        delete state.status[r.number];
+        replaceReview(r.key, await api(prUrl(r, `approve`), { body: $("#approve-note").value.trim() }));
+        delete state.status[r.key];
         renderQueue();
         renderTally();
         renderDetail();
@@ -1524,7 +1643,7 @@ const FLOW_SAVE_MS = 800;
 const ORDER_ERROR_MS = 4000;
 const ALWAYS_ON_KINDS = new Set(["find", "review"]);
 const FIXED_KINDS = new Set(["find", "review", "notify"]);
-const SOURCES = [["review-requested", "Review requested from me"], ["slack", "A Slack channel", "needs the Slack connector in Claude"], ["label", "A label"], ["all", "Every open PR"]];
+const SOURCES = [["all", "Every open PR"], ["review-requested", "Review requested from me"], ["label", "A label"], ["slack", "A Slack channel", "needs the Slack connector in Claude"]];
 const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const DEFAULT_HOURS = { days: [1, 2, 3, 4, 5], start: 9, end: 17 };
 const validHour = (h, fallback) => (Number.isInteger(h) && h >= 0 && h <= 23 ? h : fallback);
@@ -1557,14 +1676,20 @@ function relTime(iso) {
   return d.toLocaleDateString([], { month: "short", day: "numeric" });
 }
 
+function findSourceSummary(s) {
+  if (s.source === "slack") return s.slack_channel ? `Slack: ${s.slack_channel}` : "A Slack channel (none set yet)";
+  if (s.source === "label") return s.label ? `Label: ${s.label}` : "A label (none set yet)";
+  if (s.source === "review-requested") return "GitHub: review requested from me";
+  return "Every open PR";
+}
+
 function stepSummary(step) {
   const s = step.settings || {};
   if (!step.enabled) return step.kind === "notify" ? "off · the PR just appears in the queue" : "off";
   if (step.kind === "find") {
-    if (s.source === "slack") return s.slack_channel ? `Slack: ${s.slack_channel}` : "A Slack channel (none set yet)";
-    if (s.source === "label") return s.label ? `Label: ${s.label}` : "A label (none set yet)";
-    if (s.source === "all") return "Every open PR";
-    return "GitHub: review requested from me";
+    const listed = (state.repos?.repos || []).filter((x) => x.watched && x.enabled).length;
+    const prefix = state.repos ? `${plural(listed, "repo")} · ` : "";
+    return prefix + findSourceSummary(s);
   }
   if (step.kind === "notify") {
     const ways = [s.mac && "Mac notification", s.slack_dm && "Slack DM"].filter(Boolean);
@@ -1595,23 +1720,44 @@ function stepCard(entry, i) {
   </div>`;
 }
 
+const enabledRepos = () => (state.repos?.repos || []).filter((x) => x.watched && x.enabled).map((x) => x.repo);
+const enabledRepo = (repo) => enabledRepos().find((x) => repoKey(x) === repoKey(repo));
+const selectedTryNumber = () => (current() && enabledRepo(current().repo) ? current().number : null);
+
 function tryTarget() {
-  if (state.tryNumber == null) return state.selected;
+  if (state.tryNumber == null) return selectedTryNumber();
   const n = Number(state.tryNumber);
   return state.tryNumber !== "" && Number.isInteger(n) && n > 0 ? n : null;
+}
+
+function tryRepo() {
+  const fallback = enabledRepos()[0] || null;
+  if (state.tryNumber == null) return enabledRepo(current()?.repo) || fallback;
+  return enabledRepo(state.tryRepo) || enabledRepo(current()?.repo) || fallback;
+}
+const trialLabel = (t) => `${t.repo ? `${repoLabel(t.repo)} ` : ""}#${t.number}`;
+
+function tryRepoSelect() {
+  const enabled = enabledRepos();
+  if (enabled.length < 2) return "";
+  const chosen = tryRepo();
+  return `<select class="ftext" data-try-repo aria-label="Repo to try">${enabled.map((repo) => `<option value="${esc(repo)}"${repoKey(repo) === repoKey(chosen) ? " selected" : ""}>${esc(repo)}</option>`).join("")}</select>`;
 }
 
 function flowHeadHtml() {
   const f = state.flow;
   const pr = tryTarget();
-  const why = trialRunning() ? `A try is running on #${state.trial.number}` : !pr ? "Pick a PR in the queue or type its number" : f.problem ? `Fix the flow first: ${f.problem}` : "";
+  const repo = tryRepo();
+  const target = pr ? `${repo ? `${repoLabel(repo)} ` : ""}#${pr}` : "a PR";
+  const notListed = state.tryNumber == null && current() && !enabledRepo(current().repo) ? `${current().repo} isn't a watched repo; type a PR number` : "";
+  const why = trialRunning() ? `A try is running on ${trialLabel(state.trial)}` : !pr ? notListed || "Pick a PR in the queue or type its number" : f.problem ? `Fix the flow first: ${f.problem}` : "";
   return `<h2>Your review flow</h2>
     <span class="fpill" title="${esc(f.edited_at || "")}">saved to flow/ · edited ${esc(relTime(f.edited_at))}</span>
     <span class="sp"></span>
     <button type="button" class="btn" data-fopen>Open folder</button>
     <button type="button" class="btn" data-freset>Reset to starter</button>
-    <input class="ftext fnum" type="number" min="1" step="1" data-try-number aria-label="PR number to try" placeholder="PR #" value="${esc(state.tryNumber ?? state.selected ?? "")}">
-    <button type="button" class="btn go" data-try${why ? ` disabled title="${esc(why)}"` : ` title="Run this flow on #${pr} as a trial"`}>▶ Try on ${pr ? `#${pr}` : "a PR"}</button>`;
+    ${tryRepoSelect()}<input class="ftext fnum" type="number" min="1" step="1" data-try-number aria-label="PR number to try" placeholder="PR #" value="${esc(state.tryNumber ?? selectedTryNumber() ?? "")}">
+    <button type="button" class="btn go" data-try${why ? ` disabled title="${esc(why)}"` : ` title="Run this flow on ${esc(target)} as a trial"`}>▶ Try on ${esc(target)}</button>`;
 }
 
 function syncTryButton() {
@@ -1622,7 +1768,9 @@ function syncTryButton() {
   const next = fresh.querySelector("[data-try]");
   if (next.outerHTML !== old.outerHTML) old.replaceWith(next);
   const input = $("#flowhead [data-try-number]");
-  if (input && state.tryNumber == null && document.activeElement !== input) input.value = state.selected ?? "";
+  if (input && state.tryNumber == null && document.activeElement !== input) input.value = selectedTryNumber() ?? "";
+  const picker = $("#flowhead [data-try-repo]");
+  if (picker && state.tryNumber == null && document.activeElement !== picker) picker.value = tryRepo() || "";
 }
 
 function renderFlow() {
@@ -1649,21 +1797,69 @@ function renderFlowList() {
   if (!$("#fsteps")) return renderFlow();
   if ($("#flowhead").contains(document.activeElement)) syncTryButton();
   else $("#flowhead").innerHTML = flowHeadHtml();
-  $("#flow-problem").innerHTML = f.problem ? `<p class="flow-problem" role="alert">Runs are paused: ${esc(f.problem)}</p>` : "";
+  $("#flow-problem").innerHTML = !f.problem ? ""
+    : f.problem === "Add a repo to watch" ? `<p class="flow-problem" role="alert">Runs are paused: <button type="button" class="linkbtn" data-fproblem-add>Add a repo to watch</button></p>`
+    : `<p class="flow-problem" role="alert">Runs are paused: ${esc(f.problem)}</p>`;
   $("#fsteps").innerHTML = entries.map(stepCard).join('<div class="fconn" aria-hidden="true"></div>');
 }
 
+function repoStatusHtml(x) {
+  const st = x.status || {};
+  if (st.state === "ready") return `<span class="frepo-ok">Ready${Number.isInteger(x.open) ? ` · ${x.open} open` : ""}</span>`;
+  if (st.state === "cloning") return `<span class="fhint"><span class="spin"></span>Cloning…</span>`;
+  if (st.state === "error") return `<span class="frepo-err">${esc(st.error || "Couldn't clone")}</span>${x.managed ? ` <button type="button" class="linkbtn" data-frepo-retry="${esc(x.repo)}">Retry</button>` : ""}`;
+  return `<span class="fhint">${x.enabled ? "Not cloned yet" : "Clones when switched on"}</span>`;
+}
+
+function repoRowsHtml() {
+  if (state.reposError && !state.repos) return `<div class="frepo-empty frepo-err">Couldn't load the repos: ${esc(state.reposError)}</div>`;
+  if (!state.repos) return `<div class="frepo-empty fhint">Loading repos…</div>`;
+  const rows = state.repos.repos.filter((x) => x.watched);
+  if (!rows.length) return `<div class="frepo-empty fhint">No repos yet. Add one below to start reviewing.</div>`;
+  return rows.map((x) => `<div class="frepo-row${x.enabled ? "" : " off"}">
+      <span class="frepo-name">${esc(x.repo)}</span>
+      <span class="${x.checkout ? "frepo-path" : "fhint"}">${x.checkout ? esc(x.checkout) : "Desk-managed copy"}</span>
+      <span class="frepo-status">${repoStatusHtml(x)}</span>
+      ${switchHtml(`data-frepo-toggle="${esc(x.repo)}" aria-label="${esc(`Watch ${x.repo}`)}"`, x.enabled)}
+      <button type="button" class="linkbtn" data-frepo-remove="${esc(x.repo)}">Remove</button>
+    </div>`).join("");
+}
+
+function renderRepoRows() {
+  const box = $("#frepos-rows");
+  if (box) box.innerHTML = repoRowsHtml();
+}
+
+function reposSectionHtml() {
+  const add = state.repoAdd;
+  return `<div class="fe-lbl">Repos to watch</div>
+    <p class="fhint frepo-intro">Each check looks at every repo that's switched on. Leave the checkout empty and the desk keeps its own copy.</p>
+    <div class="frepos">
+      <div class="frepo-row frepo-headrow"><span>Repo</span><span>Local checkout</span><span>Status</span><span>On</span><span></span></div>
+      <div id="frepos-rows">${repoRowsHtml()}</div>
+      <div class="frepo-add" id="frepo-add">
+        <label for="frepo-name">Add a repo</label>
+        <input id="frepo-name" class="ftext" data-frepo-name value="${esc(add.repo)}" placeholder="owner/name or GitHub link" autocomplete="off" spellcheck="false">
+        <input class="ftext" data-frepo-checkout value="${esc(add.checkout)}" placeholder="Local checkout (optional)" aria-label="Local checkout (optional)" autocomplete="off" spellcheck="false">
+        <button type="button" class="btn primary" data-frepo-add ${add.busy ? "disabled" : ""}>${add.busy ? "Adding…" : "Add repo"}</button>
+        <span class="frepo-err" id="frepo-msg" role="status">${esc(add.error)}</span>
+      </div>
+    </div>`;
+}
+
 function findControls(s) {
-  const source = s.source || "review-requested";
+  const source = s.source || "all";
   const hours = hoursOf(s);
+  const login = state.repos?.login;
   const hourOptions = (selected, end) => Array.from({ length: 24 }, (_, h) => `<option value="${h}"${h === selected ? " selected" : ""}>${hourLabel(h, end)}</option>`).join("");
-  return `<div class="fe-lbl">Where new PRs come from</div>
-    <div class="fseg" role="group" aria-label="Where new PRs come from">${SOURCES.map(([value, label, hint]) =>
+  return `${reposSectionHtml()}
+    <div class="fe-lbl">Which PRs</div>
+    <div class="fseg" role="group" aria-label="Which PRs">${SOURCES.map(([value, label, hint]) =>
       `<button type="button" data-fsource="${value}" aria-pressed="${source === value}">${label}${hint ? `<small>(${hint})</small>` : ""}</button>`).join("")}</div>
     ${source === "all" ? `<p class="fhint">PR text is read by an agent running with auto permissions. On a public repo, use a dedicated checkout.</p>` : ""}
     ${source === "slack" ? `<div class="frow"><label for="f-slack-channel">Channel</label><input id="f-slack-channel" class="ftext" data-ftext="slack_channel" value="${esc(s.slack_channel || "")}" placeholder="#pr-reviews" autocomplete="off"></div>` : ""}
     ${source === "label" ? `<div class="frow"><label for="f-label">Label</label><input id="f-label" class="ftext" data-ftext="label" value="${esc(s.label || "")}" placeholder="needs-review" autocomplete="off"></div>` : ""}
-    <label class="fswitch-row">${switchHtml('data-fbool="skip_own_and_bots"', s.skip_own_and_bots !== false)}Skip my own PRs and bots</label>
+    <label class="fswitch-row">${switchHtml('data-fbool="skip_own_and_bots"', s.skip_own_and_bots !== false)}<span>Skip my own PRs and bots${login ? ` <span class="fhint">(you're <span class="mono">${esc(login)}</span> on GitHub)</span>` : ""}</span></label>
     <div class="fe-lbl">Working hours</div>
     <div class="frow">
       <div class="fseg fdays" role="group" aria-label="Days">${DAY_NAMES.map((d, i) => `<button type="button" data-fday="${i + 1}" aria-pressed="${hours.days.includes(i + 1)}">${d}</button>`).join("")}</div>
@@ -1671,8 +1867,83 @@ function findControls(s) {
       <span class="fhint">to</span>
       <select class="ftext" data-fhour="end" aria-label="End hour">${hourOptions(hours.end, true)}</select>
     </div>
-    <div class="fe-lbl">First run</div>
-    <div class="frow"><label for="f-look-back">Look back</label><input id="f-look-back" class="ftext fnum" type="number" min="1" max="60" step="1" data-flookback value="${esc(s.look_back_days ?? 2)}"><span class="fhint">days. A fresh desk only picks up PRs from this window.</span></div>`;
+    ${source === "slack" ? `<div class="fe-lbl">First run</div>
+    <div class="frow"><label for="f-look-back">Look back</label><input id="f-look-back" class="ftext fnum" type="number" min="1" max="60" step="1" data-flookback value="${esc(s.look_back_days ?? 2)}"><span class="fhint">days of the channel. A fresh desk only reads links from this window.</span></div>` : ""}`;
+}
+
+const REPOS_POLL_MS = 3000;
+let reposPoll = null;
+async function loadRepos() {
+  try { applyRepos(await api("/api/repos")); state.reposError = null; }
+  catch (e) { state.reposError = e.message; renderRepoRows(); }
+}
+
+function applyRepos(payload) {
+  const shape = (p) => JSON.stringify((p?.repos || []).map((x) => [x.repo, x.enabled, x.watched, x.checkout, x.status?.state]));
+  const listChanged = shape(state.repos) !== shape(payload);
+  const before = JSON.stringify(state.repos);
+  const loginChanged = state.repos?.login !== payload.login;
+  state.repos = payload;
+  clearTimeout(reposPoll);
+  if (payload.repos.some((x) => x.status?.state === "cloning")) reposPoll = setTimeout(loadRepos, REPOS_POLL_MS);
+  if (JSON.stringify(payload) === before) return;
+  if (listChanged) state.skills = null;
+  renderRepoRows();
+  if (state.flow && $("#fsteps")) renderFlowList();
+  if (loginChanged && selectedStep()?.kind === "find") renderEditorSlot();
+}
+
+async function repoAction(action, body, el) {
+  if (el) el.disabled = true;
+  try {
+    applyRepos(await api(`/api/repos/${action}`, body));
+    loadFlow();
+    return true;
+  } catch (err) {
+    if (el) el.disabled = false;
+    if (action === "add") throw err;
+    showOrderError(err.message);
+    return false;
+  }
+}
+
+async function addRepo() {
+  const add = state.repoAdd;
+  if (add.busy) return;
+  const repo = ($("[data-frepo-name]")?.value ?? add.repo).trim();
+  const checkout = ($("[data-frepo-checkout]")?.value ?? add.checkout).trim();
+  const msg = () => { const el = $("#frepo-msg"); if (el) el.textContent = add.error; };
+  if (!repo) { add.error = "Type a repo as owner/name or paste its GitHub link"; msg(); return $("[data-frepo-name]")?.focus(); }
+  Object.assign(add, { repo, checkout, busy: true, error: "" });
+  const btn = $("[data-frepo-add]");
+  if (btn) { btn.disabled = true; btn.textContent = "Adding…"; }
+  msg();
+  try {
+    await repoAction("add", checkout ? { repo, checkout } : { repo });
+    Object.assign(add, { repo: "", checkout: "" });
+    const name = $("[data-frepo-name]"), path = $("[data-frepo-checkout]");
+    if (name) name.value = "";
+    if (path) path.value = "";
+  } catch (err) {
+    add.error = err.message;
+  }
+  add.busy = false;
+  const now = $("[data-frepo-add]");
+  if (now) { now.disabled = false; now.textContent = "Add repo"; }
+  msg();
+}
+
+function goToAddRepo() {
+  const find = (state.flow?.steps || []).find((x) => x.kind === "find");
+  if (find && state.flowSel !== find.file) {
+    state.flowSel = find.file;
+    renderFlowList();
+    renderEditorSlot();
+  }
+  const input = $("[data-frepo-name]");
+  if (!input) return;
+  input.scrollIntoView({ block: "center", behavior: "smooth" });
+  input.focus({ preventScroll: true });
 }
 
 function notifyControls(s) {
@@ -1833,7 +2104,11 @@ function discardPendingSaves() {
   flowSaves.clear();
 }
 
-const saveSettings = (step) => saveStep(step.file, { settings: JSON.parse(JSON.stringify(step.settings || {})) });
+function saveSettings(step) {
+  const settings = JSON.parse(JSON.stringify(step.settings || {}));
+  delete settings.repos;
+  return saveStep(step.file, { settings });
+}
 
 function loadFlow() {
   if (flowLoading) return flowLoading;
@@ -1946,6 +2221,11 @@ function pickSkill(step, name) {
 }
 
 function handleFlowKey(e) {
+  if (e.key === "Enter" && e.target instanceof Element && e.target.matches("[data-frepo-name], [data-frepo-checkout]")) {
+    e.preventDefault();
+    addRepo();
+    return true;
+  }
   if (e.target.id === "fskill-q" && e.key === "Enter") {
     e.preventDefault();
     const first = $("#fskill-list [data-fskill-pick]");
@@ -1967,6 +2247,8 @@ function handleFlowInput(e) {
     state.tryNumber = t.value.trim();
     return syncTryButton();
   }
+  if (t.matches("[data-frepo-name]")) { state.repoAdd.repo = t.value; return; }
+  if (t.matches("[data-frepo-checkout]")) { state.repoAdd.checkout = t.value; return; }
   const step = selectedStep();
   if (t.id === "fskill-q") {
     state.skillQuery = t.value;
@@ -2005,6 +2287,15 @@ function handleFlowInput(e) {
 
 function handleFlowChange(e) {
   const t = e.target;
+  if (t.matches("[data-try-repo]")) {
+    state.tryRepo = t.value;
+    if (state.tryNumber == null && repoKey(t.value) !== repoKey(current()?.repo)) {
+      state.tryNumber = "";
+      const input = $("#flowhead [data-try-number]");
+      if (input) input.value = "";
+    }
+    return syncTryButton();
+  }
   const step = selectedStep();
   if (!step || !t.matches("[data-fhour]")) return;
   const hours = hoursOf(step.settings);
@@ -2020,6 +2311,15 @@ function handleFlowChange(e) {
 async function handleFlowClick(e) {
   const t = e.target;
   const step = selectedStep();
+
+  if (t.closest("[data-fproblem-add]")) return goToAddRepo();
+  if (t.closest("[data-frepo-add]")) return addRepo();
+  const repoToggle = t.closest("[data-frepo-toggle]");
+  if (repoToggle) return repoAction("toggle", { repo: repoToggle.dataset.frepoToggle, enabled: repoToggle.getAttribute("aria-checked") !== "true" }, repoToggle);
+  const repoRetry = t.closest("[data-frepo-retry]");
+  if (repoRetry) return repoAction("retry", { repo: repoRetry.dataset.frepoRetry }, repoRetry);
+  const repoRemove = t.closest("[data-frepo-remove]");
+  if (repoRemove) return arm(repoRemove, "Remove?", () => repoAction("remove", { repo: repoRemove.dataset.frepoRemove }, repoRemove));
 
   const toggle = t.closest("[data-ftoggle]");
   if (toggle) {
@@ -2125,7 +2425,7 @@ async function handleFlowClick(e) {
         await api("/api/flow/reset", {});
         state.flow = null;
         state.flowSel = null;
-        await loadFlow();
+        await Promise.all([loadFlow(), loadRepos()]);
       } catch (err) {
         reset.disabled = false;
         showOrderError(err.message);
@@ -2163,10 +2463,10 @@ function trialChip(name) {
 
 function keepConfirmText() {
   const t = state.trial;
-  const had = state.reviews.some((r) => r.number === t.number);
+  const had = t.repo ? Boolean(findReview(t.repo, t.number)) : state.reviews.some((r) => r.number === t.number);
   const n = t.posted_comments || 0;
   const posted = n > 0 ? ` ${n} comment${n === 1 ? "" : "s"} from the old review ${n === 1 ? "is" : "are"} already on GitHub.` : "";
-  return `${had ? `Replace #${t.number}'s review?` : `Publish this review of #${t.number}?`}${posted}`;
+  return `${had ? `Replace ${trialLabel(t)}'s review?` : `Publish this review of ${trialLabel(t)}?`}${posted}`;
 }
 
 function tryPanelHtml() {
@@ -2174,18 +2474,19 @@ function tryPanelHtml() {
   const note = state.trialNote ? `<span class="ftry-msg${state.trialNote.err ? " err" : ""}" role="status">${esc(state.trialNote.text)}</span>` : "";
   if (!trialActive()) return note ? `<section class="ftry"><div class="ftry-head">${note}</div></section>` : "";
   if (t.state === "running") {
-    return `<section class="ftry card" aria-label="Try on #${t.number}"><div class="ftry-head"><h3>Trying the flow on #${t.number}</h3></div>
+    return `<section class="ftry card" aria-label="Try on ${esc(trialLabel(t))}"><div class="ftry-head"><h3>Trying the flow on ${esc(trialLabel(t))}</h3></div>
       <span class="ftry-msg"><span class="spin"></span>Each step on the left shows its progress. The real review isn't touched.</span></section>`;
   }
   if (t.state === "failed") {
     const failed = (t.steps || []).find((s) => s.state === "failed");
-    return `<section class="ftry card" aria-label="Try on #${t.number}"><div class="ftry-head"><h3>Try on #${t.number} failed</h3><span class="sp"></span>
+    const log = t.repo ? ` · <a href="${esc(logUrl(t.repo, `try-${Number(t.number)}.log`))}" target="_blank" rel="noopener">log</a>` : "";
+    return `<section class="ftry card" aria-label="Try on ${esc(trialLabel(t))}"><div class="ftry-head"><h3>Try on ${esc(trialLabel(t))} failed</h3><span class="sp"></span>
       <button type="button" class="btn" data-try-discard>Discard</button></div>
-      <p class="ftry-fail" role="alert">${failed ? `${esc(failed.name)} failed: ` : ""}${esc(t.reason || "no reason given")} · <a href="/api/logs/try-${Number(t.number)}.log" target="_blank" rel="noopener">log</a></p>${note}</section>`;
+      <p class="ftry-fail" role="alert">${failed ? `${esc(failed.name)} failed: ` : ""}${esc(t.reason || "no reason given")}${log}</p>${note}</section>`;
   }
-  const doc = { ...(t.doc || {}), number: t.number, desk: {}, recheck: null };
-  return `<section class="ftry" aria-label="Try on #${t.number}">
-    <section class="card"><div class="ftry-head"><h3>Trial review of #${t.number}</h3><span class="sp"></span>
+  const doc = { ...(t.doc || {}), number: t.number, repo: t.repo || t.doc?.repo || "", desk: {}, recheck: null };
+  return `<section class="ftry" aria-label="Try on ${esc(trialLabel(t))}">
+    <section class="card"><div class="ftry-head"><h3>Trial review of ${esc(trialLabel(t))}</h3><span class="sp"></span>
       <button type="button" class="btn primary" data-try-keep>Keep this review</button>
       <button type="button" class="btn" data-try-discard>Discard</button></div>
       <p class="ftry-msg">Nothing is published until you keep it.</p>${note}
@@ -2226,7 +2527,8 @@ async function startTry(btn) {
   state.trialNote = null;
   try {
     await flushAllSteps();
-    renderTry(await api("/api/flow/try", { number }));
+    const repo = tryRepo();
+    renderTry(await api("/api/flow/try", repo ? { repo, number } : { number }));
   } catch (err) {
     btn.disabled = false;
     state.trialNote = { err: true, text: `Couldn't start the try: ${err.message}` };
@@ -2235,12 +2537,12 @@ async function startTry(btn) {
 }
 
 async function keepTry(btn) {
-  const number = state.trial.number;
+  const label = trialLabel(state.trial);
   btn.disabled = true;
   btn.textContent = "Keeping…";
   try {
     await api("/api/flow/try/keep", {});
-    state.trialNote = { err: false, text: `Kept. #${number}'s review is updated on the Review tab.` };
+    state.trialNote = { err: false, text: `Kept. ${label}'s review is updated on the Review tab.` };
     renderTry({ number: null, state: "idle", steps: [], doc: null, reason: "", posted_comments: 0 });
     state.renderedKey = null;
     await refresh();
@@ -2285,12 +2587,13 @@ function renderWatcher(w) {
   const fail = w?.step_failures?.[0];
   if (fail && Date.now() - new Date(fail.at) < DAY_MS) {
     const pr = Number(fail.pr);
-    const known = state.reviews.some((r) => r.number === pr);
+    const known = fail.repo ? findReview(fail.repo, pr) : null;
     const el = document.createElement("span");
     el.className = "wfail";
     el.setAttribute("role", "alert");
-    const log = Number.isInteger(pr) && pr > 0 ? ` · <a href="/api/logs/${pr}.log" target="_blank" rel="noopener">log</a>` : "";
-    el.innerHTML = `${esc(fail.step)} failed on ${known ? `<button type="button" data-wpr="${pr}">#${pr}</button>` : `#${esc(fail.pr)}`}: ${esc(fail.reason)}${log}`;
+    const log = fail.repo && Number.isInteger(pr) && pr > 0 ? ` · <a href="${esc(logUrl(fail.repo, `${pr}.log`))}" target="_blank" rel="noopener">log</a>` : "";
+    const label = `${fail.repo ? `${esc(repoLabel(fail.repo))} ` : ""}#${esc(fail.pr)}`;
+    el.innerHTML = `${esc(fail.step)} failed on ${known ? `<button type="button" data-wpr="${esc(known.key)}">${label}</button>` : label}: ${esc(fail.reason)}${log}`;
     bar.appendChild(el);
   }
   if (w?.last_result && !w.running) {
@@ -2311,15 +2614,25 @@ function scheduleRecheckPoll() {
   if (state.reviews.some(rechecking)) recheckPoll = setTimeout(() => refresh().then(scheduleRecheckPoll), RECHECK_POLL_MS);
 }
 
+function reviewFromHash() {
+  let hash;
+  try { hash = decodeURIComponent(location.hash.slice(1)); } catch (e) { return undefined; }
+  const full = hash.match(/^([A-Za-z0-9-]+\/[A-Za-z0-9._-]+)\/(\d+)$/);
+  if (full) return findReview(full[1], full[2]);
+  const legacy = hash.match(/^(?:pr)?(\d+)$/);
+  return legacy ? state.reviews.find((r) => r.number === Number(legacy[1])) : undefined;
+}
+
 async function refresh() {
   let reviews;
   try { reviews = await api("/api/reviews"); }
   catch (e) { $("#tally").innerHTML = `<span>Can't reach the desk server. Is it running?</span>`; return; }
   state.reviews = reviews;
   renderTally();
-  const fromHash = Number((location.hash.match(/^#pr(\d+)$/) || [])[1]);
-  if (!reviews.some((r) => r.number === state.selected)) {
-    state.selected = reviews.some((r) => r.number === fromHash) ? fromHash : reviews[0]?.number ?? null;
+  if (!reviews.some((r) => r.key === state.selected)) {
+    const fromHash = reviewFromHash();
+    if (fromHash && !visible().includes(fromHash)) state.repoFilter = "";
+    state.selected = (fromHash || visible()[0] || reviews[0])?.key ?? null;
     state.renderedKey = null;
   }
   renderQueue();
@@ -2341,11 +2654,13 @@ async function refresh() {
       document.querySelectorAll("[data-filter]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.filter === saved)));
     }
   } catch (e) {}
+  try { state.repoFilter = repoKey(localStorage.getItem("desk-repo") || ""); } catch (e) {}
   refresh().then(scheduleRecheckPoll);
+  loadRepos();
   loadWatcher();
   loadFlow();
   loadTry();
-  window.addEventListener("focus", () => { if (state.mode === "flow") loadFlow(); });
+  window.addEventListener("focus", () => { if (state.mode === "flow") { loadFlow(); loadRepos(); } });
   setInterval(() => { refresh(); loadWatcher(); }, POLL_MS);
 })();
 </script>

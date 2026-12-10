@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Flow tab: Find PRs with repos</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&amp;family=IBM+Plex+Sans+Condensed:wght@600&amp;family=IBM+Plex+Sans:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#2f5bd3}a:hover{color:#1f3f9a}
+</style>
+</helmet>
+<div style="width: 1280px; min-height: 980px; box-sizing: border-box; background: #f3f4f6; color: #15181e; font-family: 'IBM Plex Sans', system-ui, sans-serif; font-size: 15px; line-height: 1.55; padding: 24px 32px; display: flex; flex-direction: column; gap: 20px">
+
+  <div style="display: flex; align-items: center; justify-content: space-between">
+    <h1 style="margin: 0; font-family: 'IBM Plex Sans Condensed', sans-serif; font-weight: 600; font-size: 26px">PR Review Desk</h1>
+    <div style="font-size: 13px; color: #5d6573">Watching 2 repos · next check in 6 min</div>
+  </div>
+
+  <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); background: #eceef2; border-radius: 8px; padding: 4px; gap: 4px">
+    <button type="button" style="border: 0; background: transparent; padding: 8px; font: inherit; color: #5d6573; border-radius: 6px">Review</button>
+    <button type="button" style="border: 0; background: transparent; padding: 8px; font: inherit; color: #5d6573; border-radius: 6px">Changes</button>
+    <button type="button" style="border: 0; background: #ffffff; padding: 8px; font: inherit; font-weight: 600; color: #15181e; border-radius: 6px; box-shadow: 0 1px 2px rgba(0,0,0,0.08)">Flow</button>
+  </div>
+
+  <div style="display: flex; gap: 20px; align-items: flex-start">
+
+    <div style="width: 260px; flex-shrink: 0; display: flex; flex-direction: column; gap: 8px">
+      <div style="background: #ffffff; border: 2px solid #2f5bd3; border-radius: 8px; padding: 12px 14px">
+        <div style="font-weight: 600">1 · Find PRs</div>
+        <div style="font-size: 13px; color: #5d6573">2 repos · every open PR</div>
+      </div>
+      <div style="background: #ffffff; border: 1px solid #dde1e7; border-radius: 8px; padding: 12px 14px">
+        <div style="font-weight: 600">2 · Review</div>
+        <div style="font-size: 13px; color: #5d6573">Your instructions</div>
+      </div>
+      <div style="background: #ffffff; border: 1px solid #dde1e7; border-radius: 8px; padding: 12px 14px">
+        <div style="font-weight: 600">3 · Double-check</div>
+        <div style="font-size: 13px; color: #5d6573">Your instructions</div>
+      </div>
+      <div style="background: #ffffff; border: 1px solid #dde1e7; border-radius: 8px; padding: 12px 14px">
+        <div style="font-weight: 600">4 · Notify</div>
+        <div style="font-size: 13px; color: #5d6573">Mac notification</div>
+      </div>
+    </div>
+
+    <div style="flex: 1; min-width: 0; background: #ffffff; border: 1px solid #dde1e7; border-radius: 8px; padding: 24px 28px; display: flex; flex-direction: column; gap: 24px">
+      <div style="display: flex; justify-content: space-between; align-items: baseline">
+        <h2 style="margin: 0; font-size: 20px; font-weight: 600">Find PRs</h2>
+        <span style="font-size: 13px; color: #1f7a4d">Saved</span>
+      </div>
+
+      <section style="display: flex; flex-direction: column; gap: 10px">
+        <div>
+          <h3 style="margin: 0; font-size: 15px; font-weight: 600">Repos to watch</h3>
+          <p style="margin: 2px 0 0; font-size: 13px; color: #5d6573">Each check looks at every repo that's switched on. Leave the checkout empty and the desk keeps its own copy.</p>
+        </div>
+
+        <div style="border: 1px solid #dde1e7; border-radius: 8px; overflow: hidden">
+          <div style="display: grid; grid-template-columns: 2fr 2.4fr 1.4fr 70px 70px; gap: 12px; padding: 8px 14px; background: #f7f8fa; font-size: 12px; font-weight: 600; color: #5d6573; text-transform: uppercase; letter-spacing: 0.04em">
+            <span>Repo</span><span>Local checkout</span><span>Status</span><span>On</span><span></span>
+          </div>
+          <div style="display: grid; grid-template-columns: 2fr 2.4fr 1.4fr 70px 70px; gap: 12px; padding: 12px 14px; border-top: 1px solid #dde1e7; align-items: center">
+            <span style="font-family: 'IBM Plex Mono', monospace; font-size: 13px; font-weight: 500">acme/web</span>
+            <span style="font-family: 'IBM Plex Mono', monospace; font-size: 12px; color: #5d6573">~/code/acme-web</span>
+            <span style="font-size: 13px; color: #1f7a4d">Ready · 9 open</span>
+            <span role="img" aria-label="On" style="width: 36px; height: 20px; border-radius: 10px; background: #2f5bd3; position: relative; display: inline-block"><span style="position: absolute; right: 2px; top: 2px; width: 16px; height: 16px; border-radius: 8px; background: #ffffff"></span></span>
+            <button type="button" style="border: 0; background: transparent; color: #5d6573; font: inherit; font-size: 13px; padding: 0; text-align: left">Remove</button>
+          </div>
+          <div style="display: grid; grid-template-columns: 2fr 2.4fr 1.4fr 70px 70px; gap: 12px; padding: 12px 14px; border-top: 1px solid #dde1e7; align-items: center">
+            <span style="font-family: 'IBM Plex Mono', monospace; font-size: 13px; font-weight: 500">acme/api</span>
+            <span style="font-size: 13px; color: #5d6573">Desk-managed copy</span>
+            <span style="font-size: 13px; color: #5d6573">Cloning…</span>
+            <span role="img" aria-label="On" style="width: 36px; height: 20px; border-radius: 10px; background: #2f5bd3; position: relative; display: inline-block"><span style="position: absolute; right: 2px; top: 2px; width: 16px; height: 16px; border-radius: 8px; background: #ffffff"></span></span>
+            <button type="button" style="border: 0; background: transparent; color: #5d6573; font: inherit; font-size: 13px; padding: 0; text-align: left">Remove</button>
+          </div>
+          <div style="display: flex; gap: 10px; padding: 12px 14px; border-top: 1px solid #dde1e7; background: #f7f8fa; align-items: center; flex-wrap: wrap">
+            <label for="add-repo" style="font-size: 13px; font-weight: 500">Add a repo</label>
+            <input id="add-repo" placeholder="owner/name or a GitHub URL" style="flex: 1; min-width: 220px; height: 36px; box-sizing: border-box; border: 1px solid #dde1e7; border-radius: 6px; padding: 0 10px; font: inherit; font-size: 14px; background: #ffffff">
+            <input aria-label="Local checkout (optional)" placeholder="Local checkout (optional)" style="flex: 1; min-width: 200px; height: 36px; box-sizing: border-box; border: 1px solid #dde1e7; border-radius: 6px; padding: 0 10px; font: inherit; font-size: 14px; background: #ffffff">
+            <button type="button" style="height: 36px; border: 0; border-radius: 6px; background: #2f5bd3; color: #ffffff; font: inherit; font-weight: 600; padding: 0 16px">Add repo</button>
+          </div>
+        </div>
+      </section>
+
+      <section style="display: flex; flex-direction: column; gap: 10px">
+        <h3 style="margin: 0; font-size: 15px; font-weight: 600">Which PRs</h3>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap">
+          <button type="button" aria-pressed="true" style="border: 2px solid #2f5bd3; background: #e6ecfb; color: #1f3f9a; border-radius: 999px; padding: 6px 14px; font: inherit; font-size: 14px; font-weight: 600">Every open PR</button>
+          <button type="button" aria-pressed="false" style="border: 1px solid #dde1e7; background: #ffffff; color: #15181e; border-radius: 999px; padding: 6px 14px; font: inherit; font-size: 14px">PRs that request my review</button>
+          <button type="button" aria-pressed="false" style="border: 1px solid #dde1e7; background: #ffffff; color: #15181e; border-radius: 999px; padding: 6px 14px; font: inherit; font-size: 14px">PRs with a label</button>
+          <button type="button" aria-pressed="false" style="border: 1px solid #dde1e7; background: #ffffff; color: #5d6573; border-radius: 999px; padding: 6px 14px; font: inherit; font-size: 14px">Links posted in Slack</button>
+        </div>
+        <div style="display: flex; align-items: center; gap: 10px; font-size: 14px">
+          <span role="img" aria-label="On" style="width: 36px; height: 20px; border-radius: 10px; background: #2f5bd3; position: relative; display: inline-block; flex-shrink: 0"><span style="position: absolute; right: 2px; top: 2px; width: 16px; height: 16px; border-radius: 8px; background: #ffffff"></span></span>
+          <span>Skip my own PRs and bots <span style="color: #5d6573">(you're <span style="font-family: 'IBM Plex Mono', monospace; font-size: 13px">you</span> on GitHub)</span></span>
+        </div>
+      </section>
+
+      <section style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px">
+        <div style="display: flex; flex-direction: column; gap: 6px">
+          <h3 style="margin: 0; font-size: 15px; font-weight: 600">When to check</h3>
+          <div style="font-size: 14px">Mon–Fri, 9 am – 5 pm</div>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 6px">
+          <h3 style="margin: 0; font-size: 15px; font-weight: 600">First run looks back</h3>
+          <div style="font-size: 14px">2 days</div>
+        </div>
+      </section>
+
+      <section style="display: flex; flex-direction: column; gap: 6px">
+        <label for="find-instr" style="font-size: 15px; font-weight: 600">Your instructions <span style="font-weight: 400; color: #5d6573; font-size: 13px">(optional filter, in plain words)</span></label>
+        <textarea id="find-instr" rows="3" style="font: inherit; font-size: 14px; border: 1px solid #dde1e7; border-radius: 6px; padding: 10px; resize: vertical">Skip PRs titled "WIP" and dependency bumps.</textarea>
+      </section>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":980}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

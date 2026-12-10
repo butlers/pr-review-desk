@@ -7,6 +7,7 @@ import datetime
 import json
 import re
 import secrets
+import shutil
 import subprocess
 import sys
 import threading
@@ -16,6 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import flow
+import repos
 import runner
 
 HOST, PORT = "127.0.0.1", 47821
@@ -23,12 +25,11 @@ APP_DIR = Path(__file__).resolve().parent
 CONFIG_FILE = APP_DIR / "desk.config.json"
 CONFIG = json.loads(CONFIG_FILE.read_text()) if CONFIG_FILE.exists() else {}
 REPO = CONFIG.get("repo", "")
-REPO_CHECKOUT = Path(CONFIG.get("repo_checkout", "~/pr-desk-checkout")).expanduser()
+REPO_CHECKOUT = CONFIG.get("repo_checkout", "")
 WATCH_CHANNEL = CONFIG.get("watch_channel", "#pull-requests")
 LINEAR_WORKSPACE = CONFIG.get("linear_workspace", "")
-REVIEWS = Path(CONFIG.get("reviews_dir", "~/.claude/pr-reviews")).expanduser()
-DESK_DOCS = REVIEWS / "desk"
-WATCH_STATE = REVIEWS / "state.json"
+REVIEWS_ROOT = Path(CONFIG.get("reviews_dir", "~/.claude/pr-reviews")).expanduser()
+CLONES_ROOT = APP_DIR / "repos"
 WATCHER_LOG = APP_DIR / "watcher.log"
 CLAUDE_BIN = Path(CONFIG.get("claude_bin", "~/.local/bin/claude")).expanduser()
 GHOSTTY_APP = Path(CONFIG.get("ghostty_app", "/Applications/Ghostty.app")).expanduser()
@@ -54,8 +55,10 @@ WORK_HOURS = range(9, 18)
 WATCH_PROMPT = "Run one tick of the pr-watch skill, exactly as the skill describes, then stop."
 RECHECK_TIMEOUT_SECONDS = 900
 RECHECK_VERDICTS = ("still_stands", "partly_addressed", "addressed")
-DIFF_CACHE = REVIEWS / "diffs"
 FETCH_TIMEOUT_SECONDS = 120
+CLONE_TIMEOUT_SECONDS = 1800
+CLONE_ERROR_CHARS = 300
+REPO_VIEW_TIMEOUT_SECONDS = 30
 
 TOKEN_FILE = APP_DIR / ".desk-token"
 
@@ -80,20 +83,23 @@ STATIC = {
     "/icon-192.png": ("icon-192.png", "image/png"),
     "/icon-512.png": ("icon-512.png", "image/png"),
 }
-ROUTE = re.compile(r"^/api/pr/(\d+)/(snippet|status|approve|recheck|terminal|diff|viewed|drafts|comment|review|items/(\d+)(/post|/dismiss)?)$")
+ROUTE = re.compile(
+    r"^/api/pr/([A-Za-z0-9-]+)/([A-Za-z0-9._-]+)/(\d+)/"
+    r"(snippet|status|approve|recheck|terminal|diff|viewed|drafts|comment|review|items/(\d+)(/post|/dismiss)?)$"
+)
 STEP_ROUTE = re.compile(r"^/api/flow/steps/(.*)$")
-LOG_ROUTE = re.compile(r"^/api/logs/(.*)$")
+LOG_ROUTE = re.compile(r"^/api/logs/([A-Za-z0-9-]+)/([A-Za-z0-9._-]+)/(.*)$")
 LOG_FILE = re.compile(r"^(try-)?\d+(\.[a-z0-9-]+)?\.(log|md)$")
 STEP_FILE = re.compile(r"^\d\d-[a-z0-9-]+\.md$")
 DAY_NAMES = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 HUNK_HEADER = re.compile(r"^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 DIFF_GIT_LINE = re.compile(r"^diff --git a/(.*) b/(.*)$")
 
-_status_cache: dict[int, tuple[float, dict]] = {}
+_status_cache: dict = {}
 _github_login: list[str] = []
-_pr_states: dict = {"fetched_at": 0.0, "states": {}}
+_pr_states: dict = {}
 _pr_states_lock = threading.Lock()
-_my_verdicts: dict = {"fetched_at": 0.0, "numbers": (), "verdicts": {}}
+_my_verdicts: dict = {}
 _my_verdicts_lock = threading.Lock()
 VERDICT_STATES = ("APPROVED", "CHANGES_REQUESTED", "DISMISSED")
 
@@ -102,6 +108,56 @@ class DeskError(Exception):
     def __init__(self, status: HTTPStatus, message: str):
         super().__init__(message)
         self.status = status
+
+
+@dataclasses.dataclass
+class Target:
+    repo: str
+    folder: Path
+    checkout: Path
+    watched: bool
+    enabled: bool
+
+    @property
+    def key(self) -> str:
+        return repos.key(self.repo)
+
+    @property
+    def short(self) -> str:
+        return runner.short_name(self.repo)
+
+
+def _target_for_entry(entry: repos.Entry, watched: bool) -> Target:
+    return Target(entry.repo, repos.folder(REVIEWS_ROOT, entry.repo), repos.checkout_path(CLONES_ROOT, entry), watched, entry.enabled and watched)
+
+
+def targets() -> list[Target]:
+    """Every listed repo in list order, then every repo folder on disk that is no longer listed."""
+    found = [_target_for_entry(e, True) for e in flow.find_entries(FLOW_DIR)]
+    listed = {t.key for t in found}
+    for key, folder in repos.known_folders(REVIEWS_ROOT):
+        if key not in listed:
+            found.append(Target(key, folder, repos.checkout_path(CLONES_ROOT, repos.Entry(key)), False, False))
+    return found
+
+
+def target(owner: str, name: str) -> Target:
+    wanted = repos.key(f"{owner}/{name}")
+    for t in targets():
+        if t.key == wanted:
+            return t
+    raise DeskError(HTTPStatus.NOT_FOUND, f"{owner}/{name} isn't a repo the desk knows")
+
+
+def _target_by_repo(repo: str) -> Target:
+    """The known target for a repo, or one built from its name when the desk no longer lists it."""
+    return next((t for t in targets() if t.key == repos.key(repo)), None) or _target_for_entry(repos.Entry(repo), False)
+
+
+def _checkout(t: Target) -> Path:
+    if not t.checkout.is_dir():
+        raise DeskError(HTTPStatus.CONFLICT, f"{t.repo} has no checkout yet")
+    return t.checkout
 
 
 def _now_iso() -> str:
@@ -118,58 +174,65 @@ def _run(args: list[str], cwd: Path | None = None, stdin: str | None = None, tim
     return result.stdout
 
 
-def _review(number: int) -> dict:
-    path = DESK_DOCS / f"{number}.json"
+def _review(t: Target, number: int) -> dict:
+    path = t.folder / "desk" / f"{number}.json"
     if not path.exists():
-        raise DeskError(HTTPStatus.NOT_FOUND, f"no review saved for #{number}")
+        raise DeskError(HTTPStatus.NOT_FOUND, f"no review saved for {t.repo} #{number}")
     return json.loads(path.read_text())
 
 
-def _desk_state_path(number: int) -> Path:
-    return REVIEWS / f"{number}.desk.json"
+def _desk_state_path(t: Target, number: int) -> Path:
+    return t.folder / f"{number}.desk.json"
 
 
-def _desk_state(number: int) -> dict:
-    path = _desk_state_path(number)
+def _desk_state(t: Target, number: int) -> dict:
+    path = _desk_state_path(t, number)
     return json.loads(path.read_text()) if path.exists() else {"items": {}}
 
 
-def _save_desk_state(number: int, state: dict) -> None:
-    path = _desk_state_path(number)
+def _save_desk_state(t: Target, number: int, state: dict) -> None:
+    path = _desk_state_path(t, number)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(state, indent=2))
     tmp.replace(path)
 
 
-def _item(review: dict, index: int) -> dict:
+def _item(t: Target, review: dict, index: int) -> dict:
     items = review.get("critical") or []
     if not 0 <= index < len(items):
-        raise DeskError(HTTPStatus.NOT_FOUND, f"#{review['number']} has no item {index + 1}")
+        raise DeskError(HTTPStatus.NOT_FOUND, f"{t.repo} #{review['number']} has no item {index + 1}")
     return items[index]
 
 
-def pr_states() -> dict[int, dict]:
+def pr_states(t: Target) -> dict[int, dict]:
     """State (OPEN / MERGED / CLOSED) and head commit of the repo's recent PRs, kept from the last good fetch when gh fails."""
     with _pr_states_lock:
-        if time.time() - _pr_states["fetched_at"] >= PR_STATES_CACHE_SECONDS:
+        cache = _pr_states.setdefault(t.key, {"fetched_at": 0.0, "states": {}})
+        if time.time() - cache["fetched_at"] >= PR_STATES_CACHE_SECONDS:
             try:
                 raw = _run(
-                    ["gh", "pr", "list", "--repo", REPO, "--state", "all", "--limit", str(PR_STATES_LIMIT), "--json", "number,state,headRefOid"]
+                    ["gh", "pr", "list", "--repo", t.repo, "--state", "all", "--limit", str(PR_STATES_LIMIT), "--json", "number,state,headRefOid"]
                 )
-                _pr_states["states"] = {pr["number"]: {"state": pr["state"], "head": pr["headRefOid"]} for pr in json.loads(raw)}
+                cache["states"] = {pr["number"]: {"state": pr["state"], "head": pr["headRefOid"]} for pr in json.loads(raw)}
             except (DeskError, subprocess.TimeoutExpired, ValueError) as e:
-                sys.stderr.write(f"pr state refresh failed: {e}\n")
-            _pr_states["fetched_at"] = time.time()
-        return dict(_pr_states["states"])
+                sys.stderr.write(f"pr state refresh failed for {t.repo}: {e}\n")
+            cache["fetched_at"] = time.time()
+        return dict(cache["states"])
 
 
-def my_verdicts(numbers: list[int]) -> dict[int, dict]:
+def _forget_verdicts(t: Target) -> None:
+    with _my_verdicts_lock:
+        _my_verdicts.pop(t.key, None)
+
+
+def my_verdicts(t: Target, numbers: list[int]) -> dict[int, dict]:
     """Your latest verdict review on each PR, in one GraphQL call; kept from the last good fetch when gh fails."""
     key = tuple(sorted(numbers))
     with _my_verdicts_lock:
-        stale = time.time() - _my_verdicts["fetched_at"] >= PR_STATES_CACHE_SECONDS or key != _my_verdicts["numbers"]
+        cache = _my_verdicts.setdefault(t.key, {"fetched_at": 0.0, "numbers": (), "verdicts": {}})
+        stale = time.time() - cache["fetched_at"] >= PR_STATES_CACHE_SECONDS or key != cache["numbers"]
         if stale and numbers:
-            owner, name = REPO.split("/")
+            owner, name = t.repo.split("/")
             fields = " ".join(
                 f"pr{n}: pullRequest(number: {n}) {{ reviews(author: $me, last: 30) {{ nodes {{ state url submittedAt }} }} }}"
                 for n in key
@@ -186,70 +249,81 @@ def my_verdicts(numbers: list[int]) -> dict[int, dict]:
                     if nodes:
                         latest = max(nodes, key=lambda r: r.get("submittedAt") or "")
                         verdicts[n] = {"state": latest["state"], "url": latest.get("url"), "submitted_at": latest.get("submittedAt")}
-                _my_verdicts.update({"verdicts": verdicts, "numbers": key})
+                cache.update({"verdicts": verdicts, "numbers": key})
             except (DeskError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError) as e:
-                sys.stderr.write(f"verdict refresh failed: {e}\n")
-            _my_verdicts["fetched_at"] = time.time()
-        return dict(_my_verdicts["verdicts"])
+                sys.stderr.write(f"verdict refresh failed for {t.repo}: {e}\n")
+            cache["fetched_at"] = time.time()
+        return dict(cache["verdicts"])
+
+
+def _repo_reviews(t: Target) -> list[dict]:
+    paths = sorted((t.folder / "desk").glob("*.json"))
+    if not paths:
+        return []
+    states = pr_states(t)
+    reviews = []
+    for path in paths:
+        review = json.loads(path.read_text())
+        number = review["number"]
+        live = states.get(number) or {}
+        review.update({"repo": t.repo, "key": f"{t.repo}#{number}", "watched": t.watched, "report_path": str(t.folder / f"{number}.md")})
+        review["desk"] = _desk_state(t, number)
+        review["pr_state"] = live.get("state", "UNKNOWN")
+        review["current_head"] = live.get("head")
+        review["recheck"] = _recheck(t, review)
+        review["recheck_job"] = RECHECKS.job(t, number)
+        reviews.append(review)
+    verdicts = my_verdicts(t, [r["number"] for r in reviews if r["pr_state"] in ("OPEN", "UNKNOWN")])
+    for review in reviews:
+        review["my_review"] = verdicts.get(review["number"])
+    return reviews
 
 
 def all_reviews() -> list[dict]:
-    states = pr_states()
-    reviews = []
-    for path in DESK_DOCS.glob("*.json"):
-        review = json.loads(path.read_text())
-        live = states.get(review["number"]) or {}
-        review["desk"] = _desk_state(review["number"])
-        review["pr_state"] = live.get("state", "UNKNOWN")
-        review["current_head"] = live.get("head")
-        review["recheck"] = _recheck(review)
-        review["recheck_job"] = RECHECKS.job(review["number"])
-        reviews.append(review)
-    verdicts = my_verdicts([r["number"] for r in reviews if r["pr_state"] in ("OPEN", "UNKNOWN")])
-    for review in reviews:
-        review["my_review"] = verdicts.get(review["number"])
-    return sorted(reviews, key=lambda r: (r.get("reviewed_at", ""), r["number"]), reverse=True)
+    reviews = [review for t in targets() for review in _repo_reviews(t)]
+    return sorted(reviews, key=lambda r: (r.get("reviewed_at", ""), r["number"], r["key"]), reverse=True)
 
 
-def _recheck_path(number: int) -> Path:
-    return REVIEWS / f"{number}.recheck.json"
+def _recheck_path(t: Target, number: int) -> Path:
+    return t.folder / f"{number}.recheck.json"
 
 
-def _recheck(review: dict) -> dict | None:
+def _recheck(t: Target, review: dict) -> dict | None:
     """The latest re-check, only while it still answers the saved review; a fresh review supersedes it."""
-    path = _recheck_path(review["number"])
+    path = _recheck_path(t, review["number"])
     if not path.exists():
         return None
     recheck = json.loads(path.read_text())
     return recheck if recheck.get("reviewed_head") == review["head"] else None
 
 
-def _location(review: dict, index: int) -> tuple[str, str, int]:
+def _location(t: Target, review: dict, index: int) -> tuple[str, str, int]:
     """Head, file and line an item points at: the re-checked spot when there is one, else the original."""
-    item = _item(review, index)
-    recheck = _recheck(review)
+    item = _item(t, review, index)
+    recheck = _recheck(t, review)
     moved = (recheck or {}).get("items", {}).get(str(index))
     if moved:
         return recheck["head"], moved["file"], moved["line"]
     return review["head"], item["file"], item["line"]
 
 
-def _show(head: str, file: str) -> str:
+def _show(t: Target, head: str, file: str) -> str:
+    checkout = _checkout(t)
     try:
-        return _run(["git", "show", f"{head}:{file}"], cwd=REPO_CHECKOUT)
+        return _run(["git", "show", f"{head}:{file}"], cwd=checkout)
     except DeskError:
-        _run(["git", "fetch", "-q", "origin", head], cwd=REPO_CHECKOUT)
-        return _run(["git", "show", f"{head}:{file}"], cwd=REPO_CHECKOUT)
+        _run(["git", "fetch", "-q", "origin", head], cwd=checkout)
+        return _run(["git", "show", f"{head}:{file}"], cwd=checkout)
 
 
-def snippet(number: int, index: int) -> dict:
-    head, file, target = _location(_review(number), index)
-    lines = _show(head, file).splitlines()
-    start = max(1, target - SNIPPET_CONTEXT_LINES)
-    end = min(len(lines), target + SNIPPET_CONTEXT_LINES)
+def snippet(t: Target, number: int, index: int) -> dict:
+    head, file, line = _location(t, _review(t, number), index)
+    lines = _show(t, head, file).splitlines()
+    start = max(1, line - SNIPPET_CONTEXT_LINES)
+    end = min(len(lines), line + SNIPPET_CONTEXT_LINES)
     return {
         "file": file,
-        "target": target,
+        "target": line,
         "lines": [{"n": n, "text": lines[n - 1]} for n in range(start, end + 1)],
     }
 
@@ -301,40 +375,42 @@ def _parse_diff(raw: str) -> list[dict]:
     return files
 
 
-def pr_diff(number: int) -> dict:
+def pr_diff(t: Target, number: int) -> dict:
     """The PR's diff at its current head, parsed into files and hunks; cached on disk per head SHA."""
-    review = _review(number)
-    known_head = (pr_states().get(number) or {}).get("head")
-    if known_head and (DIFF_CACHE / f"{number}-{known_head}.json").exists():
-        return json.loads((DIFF_CACHE / f"{number}-{known_head}.json").read_text())
-    meta = json.loads(_run(["gh", "pr", "view", str(number), "--repo", REPO, "--json", "baseRefName,headRefOid"]))
+    review = _review(t, number)
+    diff_cache = t.folder / "diffs"
+    known_head = (pr_states(t).get(number) or {}).get("head")
+    if known_head and (diff_cache / f"{number}-{known_head}.json").exists():
+        return json.loads((diff_cache / f"{number}-{known_head}.json").read_text())
+    checkout = _checkout(t)
+    meta = json.loads(_run(["gh", "pr", "view", str(number), "--repo", t.repo, "--json", "baseRefName,headRefOid"]))
     head, base = meta["headRefOid"], meta["baseRefName"]
-    cached = DIFF_CACHE / f"{number}-{head}.json"
+    cached = diff_cache / f"{number}-{head}.json"
     if cached.exists():
         return json.loads(cached.read_text())
-    _run(["git", "fetch", "-q", "origin", f"+refs/pull/{number}/head:refs/desk/pr/{number}"], cwd=REPO_CHECKOUT, timeout=FETCH_TIMEOUT_SECONDS)
+    _run(["git", "fetch", "-q", "origin", f"+refs/pull/{number}/head:refs/desk/pr/{number}"], cwd=checkout, timeout=FETCH_TIMEOUT_SECONDS)
     base_ref = f"refs/remotes/origin/{base}"
     try:
-        _run(["git", "fetch", "-q", "origin", f"+refs/heads/{base}:{base_ref}"], cwd=REPO_CHECKOUT, timeout=FETCH_TIMEOUT_SECONDS)
+        _run(["git", "fetch", "-q", "origin", f"+refs/heads/{base}:{base_ref}"], cwd=checkout, timeout=FETCH_TIMEOUT_SECONDS)
     except DeskError:
         base_ref = "refs/remotes/origin/main"
-    merge_base = _run(["git", "merge-base", base_ref, head], cwd=REPO_CHECKOUT).strip()
-    raw = _run(["git", "diff", "--no-color", "--no-ext-diff", "--find-renames", merge_base, head], cwd=REPO_CHECKOUT, timeout=FETCH_TIMEOUT_SECONDS)
+    merge_base = _run(["git", "merge-base", base_ref, head], cwd=checkout).strip()
+    raw = _run(["git", "diff", "--no-color", "--no-ext-diff", "--find-renames", merge_base, head], cwd=checkout, timeout=FETCH_TIMEOUT_SECONDS)
     result = {"number": number, "head": head, "base": base, "merge_base": merge_base,
               "reviewed_head": review["head"], "files": _parse_diff(raw)}
-    DIFF_CACHE.mkdir(parents=True, exist_ok=True)
+    diff_cache.mkdir(parents=True, exist_ok=True)
     tmp = cached.with_suffix(".tmp")
     tmp.write_text(json.dumps(result))
     tmp.replace(cached)
     return result
 
 
-def set_viewed(number: int, head: str, path: str, viewed: bool) -> dict:
+def set_viewed(t: Target, number: int, head: str, path: str, viewed: bool) -> dict:
     """Viewed files are kept per head SHA, so new commits start the checklist over."""
-    _review(number)
+    _review(t, number)
     if not head or not path:
         raise DeskError(HTTPStatus.BAD_REQUEST, "viewed needs a head and a path")
-    state = _desk_state(number)
+    state = _desk_state(t, number)
     record = state.get("viewed") or {}
     files = set(record.get("files", [])) if record.get("head") == head else set()
     if viewed:
@@ -342,7 +418,7 @@ def set_viewed(number: int, head: str, path: str, viewed: bool) -> dict:
     else:
         files.discard(path)
     state["viewed"] = {"head": head, "files": sorted(files)}
-    _save_desk_state(number, state)
+    _save_desk_state(t, number, state)
     return state
 
 
@@ -352,9 +428,9 @@ def github_login() -> str:
     return _github_login[0]
 
 
-def my_latest_review(number: int) -> dict | None:
+def my_latest_review(t: Target, number: int) -> dict | None:
     """Your latest review that sets a verdict; plain comments don't change whether they approved."""
-    raw = _run(["gh", "api", f"repos/{REPO}/pulls/{number}/reviews", "--paginate", "--jq", ".[]"])
+    raw = _run(["gh", "api", f"repos/{t.repo}/pulls/{number}/reviews", "--paginate", "--jq", ".[]"])
     me = github_login()
     verdicts = [
         json.loads(line)
@@ -372,33 +448,33 @@ def my_latest_review(number: int) -> dict | None:
     return {"state": latest["state"], "url": latest.get("html_url"), "submitted_at": latest.get("submitted_at")}
 
 
-def pr_status(number: int) -> dict:
-    cached = _status_cache.get(number)
+def pr_status(t: Target, number: int) -> dict:
+    cached = _status_cache.get((t.key, number))
     if cached and time.time() - cached[0] < STATUS_CACHE_SECONDS:
         return cached[1]
-    raw = _run(["gh", "pr", "view", str(number), "--repo", REPO, "--json", "state,isDraft,reviewDecision,headRefOid"])
+    raw = _run(["gh", "pr", "view", str(number), "--repo", t.repo, "--json", "state,isDraft,reviewDecision,headRefOid"])
     status = json.loads(raw)
-    status["my_review"] = my_latest_review(number)
-    _status_cache[number] = (time.time(), status)
+    status["my_review"] = my_latest_review(t, number)
+    _status_cache[(t.key, number)] = (time.time(), status)
     return status
 
 
-def save_edit(number: int, index: int, body: str) -> dict:
-    review = _review(number)
-    _item(review, index)
-    state = _desk_state(number)
+def save_edit(t: Target, number: int, index: int, body: str) -> dict:
+    review = _review(t, number)
+    _item(t, review, index)
+    state = _desk_state(t, number)
     entry = state["items"].setdefault(str(index), {})
     if entry.get("posted_url"):
         raise DeskError(HTTPStatus.CONFLICT, "this comment is already posted; edit it on GitHub instead")
     entry["body"] = body
-    _save_desk_state(number, state)
+    _save_desk_state(t, number, state)
     return state
 
 
-def set_dismissed(number: int, index: int, dismissed: bool) -> dict:
-    review = _review(number)
-    _item(review, index)
-    state = _desk_state(number)
+def set_dismissed(t: Target, number: int, index: int, dismissed: bool) -> dict:
+    review = _review(t, number)
+    _item(t, review, index)
+    state = _desk_state(t, number)
     entry = state["items"].setdefault(str(index), {})
     if entry.get("posted_url"):
         raise DeskError(HTTPStatus.CONFLICT, "this comment is already posted")
@@ -406,42 +482,42 @@ def set_dismissed(number: int, index: int, dismissed: bool) -> dict:
         entry["dismissed_at"] = _now_iso()
     else:
         entry.pop("dismissed_at", None)
-    _save_desk_state(number, state)
+    _save_desk_state(t, number, state)
     return state
 
 
-def post_comment(number: int, index: int, body: str) -> dict:
-    head, file, line = _location(_review(number), index)
-    state = _desk_state(number)
+def post_comment(t: Target, number: int, index: int, body: str) -> dict:
+    head, file, line = _location(t, _review(t, number), index)
+    state = _desk_state(t, number)
     entry = state["items"].setdefault(str(index), {})
     if entry.get("posted_url"):
         raise DeskError(HTTPStatus.CONFLICT, "this comment is already posted")
     payload = json.dumps({"body": body, "commit_id": head, "path": file, "line": line, "side": "RIGHT"})
     raw = _run(
-        ["gh", "api", f"repos/{REPO}/pulls/{number}/comments", "--method", "POST", "--input", "-"], stdin=payload
+        ["gh", "api", f"repos/{t.repo}/pulls/{number}/comments", "--method", "POST", "--input", "-"], stdin=payload
     )
     posted = json.loads(raw)
     entry.update({"body": body, "posted_url": posted.get("html_url"), "posted_at": posted.get("created_at")})
     entry.pop("dismissed_at", None)
-    _save_desk_state(number, state)
+    _save_desk_state(t, number, state)
     return state
 
 
-def approve(number: int, body: str) -> dict:
-    _status_cache.pop(number, None)
-    status = pr_status(number)
+def approve(t: Target, number: int, body: str) -> dict:
+    _status_cache.pop((t.key, number), None)
+    status = pr_status(t, number)
     if status.get("state") != "OPEN":
-        raise DeskError(HTTPStatus.CONFLICT, f"#{number} is {status.get('state', 'not open').lower()}, so it can't be approved")
+        raise DeskError(HTTPStatus.CONFLICT, f"{t.repo} #{number} is {status.get('state', 'not open').lower()}, so it can't be approved")
     if (status.get("my_review") or {}).get("state") == "APPROVED":
-        raise DeskError(HTTPStatus.CONFLICT, f"you already approved #{number} on GitHub")
+        raise DeskError(HTTPStatus.CONFLICT, f"you already approved {t.repo} #{number} on GitHub")
     payload = json.dumps({"event": "APPROVE", "body": body})
-    raw = _run(["gh", "api", f"repos/{REPO}/pulls/{number}/reviews", "--method", "POST", "--input", "-"], stdin=payload)
+    raw = _run(["gh", "api", f"repos/{t.repo}/pulls/{number}/reviews", "--method", "POST", "--input", "-"], stdin=payload)
     review = json.loads(raw)
-    state = _desk_state(number)
+    state = _desk_state(t, number)
     state.update({"approved_url": review.get("html_url"), "approved_at": review.get("submitted_at")})
-    _save_desk_state(number, state)
-    _status_cache.pop(number, None)
-    _my_verdicts["fetched_at"] = 0.0
+    _save_desk_state(t, number, state)
+    _status_cache.pop((t.key, number), None)
+    _forget_verdicts(t)
     return state
 
 
@@ -476,10 +552,10 @@ def _range_fields(spot: dict) -> dict:
     return {k: spot[k] for k in ("start_line", "start_side") if k in spot}
 
 
-def save_draft(number: int, data: dict, body: str) -> dict:
+def save_draft(t: Target, number: int, data: dict, body: str) -> dict:
     """Pending line comments live in the desk state until a review submits them."""
-    _review(number)
-    state = _desk_state(number)
+    _review(t, number)
+    state = _desk_state(t, number)
     comments = state.setdefault("line_comments", [])
     draft_id = str(data.get("id", ""))
     if data.get("delete"):
@@ -487,7 +563,7 @@ def save_draft(number: int, data: dict, body: str) -> dict:
     elif draft_id:
         draft = next((c for c in comments if c["id"] == draft_id and c["status"] == "draft"), None)
         if draft is None:
-            raise DeskError(HTTPStatus.NOT_FOUND, f"#{number} has no pending comment {draft_id}")
+            raise DeskError(HTTPStatus.NOT_FOUND, f"{t.repo} #{number} has no pending comment {draft_id}")
         if not body:
             raise DeskError(HTTPStatus.BAD_REQUEST, "the comment is empty")
         draft["body"] = body
@@ -495,36 +571,36 @@ def save_draft(number: int, data: dict, body: str) -> dict:
         if not body:
             raise DeskError(HTTPStatus.BAD_REQUEST, "the comment is empty")
         comments.append({"id": secrets.token_hex(6), **_line_spot(data), "body": body, "status": "draft", "created_at": _now_iso()})
-    _save_desk_state(number, state)
+    _save_desk_state(t, number, state)
     return state
 
 
-def post_line_comment(number: int, data: dict, body: str) -> dict:
-    _review(number)
+def post_line_comment(t: Target, number: int, data: dict, body: str) -> dict:
+    _review(t, number)
     spot = _line_spot(data)
     if not body:
         raise DeskError(HTTPStatus.BAD_REQUEST, "the comment is empty")
     payload = json.dumps({"body": body, "commit_id": spot["head"], "path": spot["path"], "line": spot["line"], "side": spot["side"], **_range_fields(spot)})
-    raw = _run(["gh", "api", f"repos/{REPO}/pulls/{number}/comments", "--method", "POST", "--input", "-"], stdin=payload)
+    raw = _run(["gh", "api", f"repos/{t.repo}/pulls/{number}/comments", "--method", "POST", "--input", "-"], stdin=payload)
     posted = json.loads(raw)
-    state = _desk_state(number)
+    state = _desk_state(t, number)
     state.setdefault("line_comments", []).append(
         {"id": secrets.token_hex(6), **spot, "body": body, "status": "posted", "url": posted.get("html_url"), "posted_at": posted.get("created_at")}
     )
-    _save_desk_state(number, state)
+    _save_desk_state(t, number, state)
     return state
 
 
-def submit_review(number: int, event: str, body: str) -> dict:
+def submit_review(t: Target, number: int, event: str, body: str) -> dict:
     """One GitHub review carrying the summary and every pending line comment."""
     if event not in REVIEW_EVENTS:
         raise DeskError(HTTPStatus.BAD_REQUEST, f"unknown review event {event!r}")
-    _review(number)
-    _status_cache.pop(number, None)
-    status = pr_status(number)
+    _review(t, number)
+    _status_cache.pop((t.key, number), None)
+    status = pr_status(t, number)
     if status.get("state") != "OPEN":
-        raise DeskError(HTTPStatus.CONFLICT, f"#{number} is {status.get('state', 'not open').lower()}, so it can't be reviewed")
-    state = _desk_state(number)
+        raise DeskError(HTTPStatus.CONFLICT, f"{t.repo} #{number} is {status.get('state', 'not open').lower()}, so it can't be reviewed")
+    state = _desk_state(t, number)
     drafts = [c for c in state.get("line_comments", []) if c["status"] == "draft"]
     if event != "APPROVE" and not body and not drafts:
         raise DeskError(HTTPStatus.BAD_REQUEST, "add a summary or at least one line comment")
@@ -533,22 +609,22 @@ def submit_review(number: int, event: str, body: str) -> dict:
         heads = {c["head"] for c in drafts}
         payload["commit_id"] = heads.pop() if len(heads) == 1 else status.get("headRefOid")
         payload["comments"] = [{"path": c["path"], "line": c["line"], "side": c["side"], **_range_fields(c), "body": c["body"]} for c in drafts]
-    raw = _run(["gh", "api", f"repos/{REPO}/pulls/{number}/reviews", "--method", "POST", "--input", "-"], stdin=json.dumps(payload))
+    raw = _run(["gh", "api", f"repos/{t.repo}/pulls/{number}/reviews", "--method", "POST", "--input", "-"], stdin=json.dumps(payload))
     review = json.loads(raw)
     for c in drafts:
         c.update({"status": "posted", "url": review.get("html_url"), "posted_at": review.get("submitted_at")})
     if event == "APPROVE":
         state.update({"approved_url": review.get("html_url"), "approved_at": review.get("submitted_at")})
-    _save_desk_state(number, state)
-    _status_cache.pop(number, None)
-    _my_verdicts["fetched_at"] = 0.0
+    _save_desk_state(t, number, state)
+    _status_cache.pop((t.key, number), None)
+    _forget_verdicts(t)
     return state
 
 
 RECHECK_PROMPT = """\
 Re-check PR #{number} in {repo}. It was reviewed at commit {reviewed_head}; the author has
 since pushed, and the head is now {head}. Both commits are already fetched. The full review is at
-~/.claude/pr-reviews/{number}.md: read it for each item's reasoning and the ticket contract.
+{report}: read it for each item's reasoning and the ticket contract.
 
 Decide, for each critical item below, whether its comment still stands at {head}. Start from
 `git diff {reviewed_head} {head}`, then read the code with `git show {head}:<path>`. Judge the defect, not the
@@ -603,52 +679,56 @@ class Rechecks:
 
     def __init__(self):
         self.lock = threading.Lock()
-        self.jobs: dict[int, dict] = {}
+        self.jobs: dict[tuple, dict] = {}
 
-    def job(self, number: int) -> dict | None:
-        return self.jobs.get(number)
+    def job(self, t: Target, number: int) -> dict | None:
+        return self.jobs.get((t.key, number))
 
-    def start(self, number: int) -> dict:
-        review = _review(number)
+    def start(self, t: Target, number: int) -> dict:
+        review = _review(t, number)
         if not review.get("critical"):
-            raise DeskError(HTTPStatus.CONFLICT, f"#{number} had nothing critical to re-check")
-        live = json.loads(_run(["gh", "pr", "view", str(number), "--repo", REPO, "--json", "state,headRefOid"]))
+            raise DeskError(HTTPStatus.CONFLICT, f"{t.repo} #{number} had nothing critical to re-check")
+        _checkout(t)
+        live = json.loads(_run(["gh", "pr", "view", str(number), "--repo", t.repo, "--json", "state,headRefOid"]))
         if live["state"] != "OPEN":
-            raise DeskError(HTTPStatus.CONFLICT, f"#{number} is {live['state'].lower()}")
+            raise DeskError(HTTPStatus.CONFLICT, f"{t.repo} #{number} is {live['state'].lower()}")
         head = live["headRefOid"]
-        checked_head = (_recheck(review) or {}).get("head", review["head"])
+        checked_head = (_recheck(t, review) or {}).get("head", review["head"])
         if head == checked_head:
-            raise DeskError(HTTPStatus.CONFLICT, f"no new commits on #{number} since {head[:9]}")
+            raise DeskError(HTTPStatus.CONFLICT, f"no new commits on {t.repo} #{number} since {head[:9]}")
+        key = (t.key, number)
         with self.lock:
-            if (self.jobs.get(number) or {}).get("running"):
-                raise DeskError(HTTPStatus.CONFLICT, f"#{number} is already being re-checked")
-            self.jobs[number] = {"running": True, "started_at": _now_iso(), "head": head, "error": ""}
-        _status_cache.pop(number, None)
-        threading.Thread(target=self._run, args=(review, head), daemon=True).start()
-        return self.jobs[number]
+            if (self.jobs.get(key) or {}).get("running"):
+                raise DeskError(HTTPStatus.CONFLICT, f"{t.repo} #{number} is already being re-checked")
+            self.jobs[key] = {"running": True, "started_at": _now_iso(), "head": head, "error": ""}
+        _status_cache.pop(key, None)
+        threading.Thread(target=self._run, args=(t, review, head), daemon=True).start()
+        return self.jobs[key]
 
-    def _run(self, review: dict, head: str) -> None:
+    def _run(self, t: Target, review: dict, head: str) -> None:
         number = review["number"]
-        job = self.jobs[number]
+        job = self.jobs[(t.key, number)]
         try:
-            _run(["git", "fetch", "-q", "origin", review["head"], head], cwd=REPO_CHECKOUT)
+            checkout = _checkout(t)
+            _run(["git", "fetch", "-q", "origin", review["head"], head], cwd=checkout)
             prompt = RECHECK_PROMPT.format(
-                number=number, repo=REPO, reviewed_head=review["head"], head=head, items=_recheck_items_text(review)
+                number=number, repo=t.repo, report=t.folder / f"{number}.md", reviewed_head=review["head"], head=head,
+                items=_recheck_items_text(review),
             )
             result = subprocess.run(
                 [str(CLAUDE_BIN), "-p", prompt, "--permission-mode", "auto"],
-                cwd=REPO_CHECKOUT,
+                cwd=checkout,
                 stdin=subprocess.DEVNULL,
                 capture_output=True,
                 text=True,
                 timeout=RECHECK_TIMEOUT_SECONDS,
             )
             with WATCHER_LOG.open("a") as log:
-                log.write(f"\n===== {_now_iso()} recheck #{number} at {head[:9]} (exit {result.returncode})\n{result.stdout}\n{result.stderr}")
+                log.write(f"\n===== {_now_iso()} recheck {t.repo} #{number} at {head[:9]} (exit {result.returncode})\n{result.stdout}\n{result.stderr}")
             if result.returncode != 0:
                 raise ValueError(f"claude exited {result.returncode}")
             recheck = _parse_recheck(result.stdout, review, head)
-            path = _recheck_path(number)
+            path = _recheck_path(t, number)
             tmp = path.with_suffix(".tmp")
             tmp.write_text(json.dumps(recheck, indent=2))
             tmp.replace(path)
@@ -663,15 +743,272 @@ class Rechecks:
 RECHECKS = Rechecks()
 
 
-def runner_config() -> runner.RunnerConfig:
+def runner_config(t: Target) -> runner.RunnerConfig:
     return runner.RunnerConfig(
-        repo=REPO,
-        checkout=REPO_CHECKOUT,
-        reviews=REVIEWS,
+        repo=t.repo,
+        checkout=t.checkout,
+        reviews=t.folder,
         claude_bin=CLAUDE_BIN,
         linear_workspace=LINEAR_WORKSPACE,
         my_login=github_login,
     )
+
+
+def enabled_targets() -> list[Target]:
+    return [t for t in targets() if t.watched and t.enabled]
+
+
+def runner_targets() -> list[runner.RunnerConfig]:
+    return [runner_config(t) for t in enabled_targets() if (t.checkout / ".git").exists()]
+
+
+def _not_ready_reason(t: Target) -> str:
+    state = CLONES.status(t)["state"]
+    if state == "cloning":
+        return "cloning"
+    if state == "error" and _is_managed(t):
+        return "clone failed"
+    return "no checkout yet"
+
+
+def unready_targets() -> list[str]:
+    return [f"{t.repo} ({_not_ready_reason(t)})" for t in enabled_targets() if not (t.checkout / ".git").exists()]
+
+
+def pr_watch_target() -> tuple:
+    """The listed, enabled entry for the config repo the pr-watch skill is written for, or the watch-bar line saying why not."""
+    if not REPO:
+        return None, 'pr-watch: set "repo" in desk.config.json'
+    t = next((t for t in targets() if t.watched and t.key == repos.key(REPO)), None)
+    if t is None:
+        return None, f"pr-watch: add {REPO} to the repo list"
+    if not t.enabled:
+        return None, f"pr-watch: {t.repo} is switched off in the repo list"
+    if not t.checkout.is_dir():
+        return None, f"pr-watch: not run ({t.repo} has no checkout yet)"
+    return t, ""
+
+
+def _is_managed(t: Target) -> bool:
+    return t.checkout == repos.checkout_path(CLONES_ROOT, repos.Entry(t.repo))
+
+
+class Clones:
+    """Background `gh repo clone` of desk-managed checkouts, cloned beside the final path and renamed in when done."""
+
+    def __init__(self, start_thread=None, run=None):
+        self.lock = threading.Lock()
+        self.cloning: set = set()
+        self.errors: dict = {}
+        self.start_thread = start_thread or (lambda work: threading.Thread(target=work, daemon=True).start())
+        self.run = run or subprocess.run
+
+    def status(self, t: Target) -> dict:
+        if (t.checkout / ".git").exists():
+            return {"state": "ready", "error": ""}
+        if not _is_managed(t):
+            return {"state": "error", "error": f"{t.checkout} isn't a git checkout"}
+        with self.lock:
+            if t.key in self.cloning:
+                return {"state": "cloning", "error": ""}
+            if t.key in self.errors:
+                return {"state": "error", "error": self.errors[t.key]}
+        return {"state": "missing", "error": ""}
+
+    def ensure(self, t: Target) -> None:
+        if not _is_managed(t) or (t.checkout / ".git").exists():
+            return
+        with self.lock:
+            if t.key in self.cloning:
+                return
+            self.cloning.add(t.key)
+            self.errors.pop(t.key, None)
+        self.start_thread(lambda: self._clone(t))
+
+    def retry(self, t: Target) -> None:
+        with self.lock:
+            self.errors.pop(t.key, None)
+        self.ensure(t)
+
+    def _clone(self, t: Target) -> None:
+        dest = t.checkout
+        temp = dest.with_name(f".{dest.name}.cloning-tmp")
+        error = ""
+        try:
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            if temp.exists():
+                shutil.rmtree(temp)
+            done = self.run(
+                ["gh", "repo", "clone", t.repo, str(temp), "--", "--filter=blob:none"],
+                stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=CLONE_TIMEOUT_SECONDS,
+            )
+            if done.returncode != 0:
+                error = (done.stderr or done.stdout or "").strip()[-CLONE_ERROR_CHARS:] or f"gh repo clone exited {done.returncode}"
+            elif dest.is_dir() and not any(dest.iterdir()):
+                dest.rmdir()
+            if not error and dest.exists():
+                error = f"{dest} already exists and isn't a git checkout"
+            if not error:
+                temp.rename(dest)
+        except subprocess.TimeoutExpired:
+            error = f"cloning {t.repo} ran past {CLONE_TIMEOUT_SECONDS // 60} minutes and was stopped"
+        except Exception as e:  # any failure must end the cloning state, or the repo shows Cloning forever
+            error = f"couldn't clone {t.repo}: {e}"
+        finally:
+            if error and temp.exists():
+                shutil.rmtree(temp, ignore_errors=True)
+            with self.lock:
+                self.cloning.discard(t.key)
+                if error:
+                    self.errors[t.key] = error
+
+
+CLONES = Clones()
+REPOS_LOCK = threading.Lock()
+
+
+LOGIN_RETRY_SECONDS = 300
+_login_failed_at = [0.0]
+
+
+def repos_payload() -> dict:
+    login = ""
+    if time.time() - _login_failed_at[0] >= LOGIN_RETRY_SECONDS:
+        try:
+            login = github_login()
+        except DeskError as e:
+            _login_failed_at[0] = time.time()
+            sys.stderr.write(f"couldn't read the GitHub login: {e}\n")
+    checkouts = {repos.key(e.repo): e.checkout for e in flow.find_entries(FLOW_DIR)}
+    rows = []
+    for t in targets():
+        status = CLONES.status(t)
+        open_count = None
+        if status["state"] == "ready":
+            open_count = sum(1 for pr in pr_states(t).values() if pr.get("state") == "OPEN")
+        rows.append({
+            "repo": t.repo, "checkout": checkouts.get(t.key, ""), "managed": _is_managed(t),
+            "enabled": t.enabled, "watched": t.watched, "status": status, "open": open_count,
+        })
+    return {"login": login, "repos": rows}
+
+
+def _repo_name(data: dict) -> str:
+    try:
+        return repos.normalise(str(data.get("repo") or ""))
+    except repos.RepoError as e:
+        raise DeskError(HTTPStatus.BAD_REQUEST, str(e))
+
+
+def _listed_entry(entries: list, repo: str) -> repos.Entry:
+    entry = next((e for e in entries if repos.key(e.repo) == repos.key(repo)), None)
+    if entry is None:
+        raise DeskError(HTTPStatus.NOT_FOUND, f"{repo} isn't listed")
+    return entry
+
+
+def _migrate_into_first(now: datetime.datetime | None = None) -> None:
+    entries = flow.find_entries(FLOW_DIR)
+    if not entries or not repos.has_top_level_reviews(REVIEWS_ROOT):
+        return
+    try:
+        result = repos.migrate(REVIEWS_ROOT, entries[0].repo, now or datetime.datetime.now())
+    except Exception as e:  # a failed move must not stop the desk; it resumes on the next start
+        result = f"failed ({e!r}); it resumes on the next start"
+    if result != "done":
+        sys.stderr.write(f"moving top-level reviews into {entries[0].repo}: {result}\n")
+
+
+SSH_REMOTE = re.compile(r"^(?:ssh://)?git@github\.com[:/](.+)$", re.I)
+
+
+def origin_repo(url: str) -> str:
+    url = url.strip()
+    match = SSH_REMOTE.match(url)
+    return repos.normalise(f"github.com/{match.group(1)}" if match else url)
+
+
+def _check_origin(path: Path, repo: str) -> None:
+    try:
+        url = _run(["git", "-C", str(path), "remote", "get-url", "origin"]).strip()
+    except DeskError:
+        raise DeskError(HTTPStatus.BAD_REQUEST, f"{path} has no origin remote, so it can't be checked against {repo}")
+    try:
+        other = origin_repo(url)
+    except repos.RepoError:
+        raise DeskError(HTTPStatus.BAD_REQUEST, f"{path} is a clone of {url}, not {repo}")
+    if repos.key(other) != repos.key(repo):
+        raise DeskError(HTTPStatus.BAD_REQUEST, f"{path} is a clone of {other}, not {repo}")
+
+
+def add_repo(data: dict) -> None:
+    typed = _repo_name(data)
+    checkout = str(data.get("checkout") or "").strip()
+    with REPOS_LOCK:
+        entries = flow.find_entries(FLOW_DIR)
+
+        def refuse_duplicate(repo):
+            listed = next((e for e in entries if repos.key(e.repo) == repos.key(repo)), None)
+            if listed:
+                raise DeskError(HTTPStatus.BAD_REQUEST, f"{listed.repo} is already listed")
+
+        refuse_duplicate(typed)
+        try:
+            raw = _run(["gh", "repo", "view", typed, "--json", "nameWithOwner"], timeout=REPO_VIEW_TIMEOUT_SECONDS)
+            repo = repos.normalise(json.loads(raw)["nameWithOwner"])
+        except DeskError as e:
+            raise DeskError(HTTPStatus.BAD_REQUEST, str(e))
+        except (ValueError, KeyError, TypeError, repos.RepoError):
+            raise DeskError(HTTPStatus.BAD_GATEWAY, f"gh repo view {typed} didn't return the repo's name")
+        refuse_duplicate(repo)
+        entry = repos.Entry(repo, checkout)
+        try:
+            repos.check_checkouts(entries + [entry], CLONES_ROOT)
+        except repos.RepoError as e:
+            raise DeskError(HTTPStatus.BAD_REQUEST, str(e))
+        if checkout and not (Path(checkout).expanduser() / ".git").exists():
+            raise DeskError(HTTPStatus.BAD_REQUEST, f"{Path(checkout).expanduser()} isn't a git checkout")
+        if checkout:
+            _check_origin(Path(checkout).expanduser(), repo)
+        flow.set_find_entries(FLOW_DIR, entries + [entry])
+    CLONES.ensure(_target_for_entry(entry, True))
+    _migrate_into_first()
+
+
+def toggle_repo(data: dict) -> None:
+    repo = _repo_name(data)
+    enabled = data.get("enabled")
+    if not isinstance(enabled, bool):
+        raise DeskError(HTTPStatus.BAD_REQUEST, "enabled must be true or false")
+    with REPOS_LOCK:
+        entries = flow.find_entries(FLOW_DIR)
+        entry = _listed_entry(entries, repo)
+        entry.enabled = enabled
+        flow.set_find_entries(FLOW_DIR, entries)
+    if enabled:
+        CLONES.ensure(_target_for_entry(entry, True))
+
+
+def remove_repo(data: dict) -> None:
+    repo = _repo_name(data)
+    with REPOS_LOCK:
+        entries = flow.find_entries(FLOW_DIR)
+        entry = _listed_entry(entries, repo)
+        flow.set_find_entries(FLOW_DIR, [e for e in entries if e is not entry])
+
+
+def retry_repo(data: dict) -> None:
+    repo = _repo_name(data)
+    entry = _listed_entry(flow.find_entries(FLOW_DIR), repo)
+    CLONES.retry(_target_for_entry(entry, True))
+
+
+REPO_ACTIONS = {
+    "/api/repos/add": add_repo,
+    "/api/repos/toggle": toggle_repo,
+    "/api/repos/remove": remove_repo,
+    "/api/repos/retry": retry_repo,
+}
 
 
 def runner_calls() -> runner.Calls:
@@ -720,14 +1057,21 @@ def source_label(find_step: flow.Step | None) -> str:
     return runner.source_label(find_step) if find_step else "review requests"
 
 
-def recent_step_failures() -> list:
-    return runner.visible_step_failures(runner.load_state(REVIEWS))
+def recent_step_failures(limit: int = 3) -> list:
+    failures = [
+        {**entry, "repo": t.repo}
+        for t in targets()
+        if t.watched
+        for entry in runner.visible_step_failures(runner.load_state(t.folder))
+    ]
+    return sorted(failures, key=lambda f: str(f.get("at") or ""), reverse=True)[:limit]
 
 
-def step_log(name: str) -> bytes:
-    if not LOG_FILE.match(name):
+def step_log(owner: str, name: str, file: str) -> bytes:
+    t = target(owner, name)
+    if not LOG_FILE.match(file):
         raise DeskError(HTTPStatus.NOT_FOUND, "no such log")
-    path = runner.log_dir(REVIEWS) / name
+    path = runner.log_dir(t.folder) / file
     if not path.is_file():
         raise DeskError(HTTPStatus.NOT_FOUND, "no such log")
     return path.read_bytes()
@@ -760,7 +1104,7 @@ class Watcher:
     @staticmethod
     def last_tick_from_state() -> float | None:
         try:
-            iso = json.loads(WATCH_STATE.read_text()).get("last_tick_at")
+            iso = json.loads((REVIEWS_ROOT / "state.json").read_text()).get("last_tick_at")
             return datetime.datetime.fromisoformat(iso).timestamp() if iso else None
         except (OSError, ValueError):
             return None
@@ -814,13 +1158,20 @@ class Watcher:
         with WATCHER_LOG.open("a") as log:
             log.write(f"\n===== {_now_iso()} tick start ({RUNNER})\n")
             log.flush()
+            first = None
             try:
                 if RUNNER == "flow":
                     self._tick_flow(log)
                     return
+                first, problem = pr_watch_target()
+                if problem:
+                    first = None
+                    self.last_result, self.last_exit = problem, 1
+                    log.write(self.last_result + "\n")
+                    return
                 result = subprocess.run(
                     args,
-                    cwd=REPO_CHECKOUT,
+                    cwd=first.checkout,
                     stdin=subprocess.DEVNULL,
                     capture_output=True,
                     text=True,
@@ -838,17 +1189,28 @@ class Watcher:
                 self.last_result, self.last_exit = f"couldn't start claude: {e}", -1
                 log.write(self.last_result + "\n")
             finally:
+                if first is not None:
+                    try:
+                        repos.sweep(REVIEWS_ROOT, first.folder)
+                    except Exception as e:  # a failed sweep must never leave the watcher marked running
+                        log.write(f"couldn't move pr-watch files into {first.folder}: {e!r}\n")
                 log.write(f"===== {_now_iso()} tick end (exit {self.last_exit})\n")
                 self.last_finished = time.time()
                 self.running_since = None
 
     def _tick_flow(self, log) -> None:
         try:
-            line = runner.tick(runner_config(), runner_calls(), FLOW_DIR, datetime.datetime.now().astimezone())
+            ready, skipped = runner_targets(), unready_targets()
+            problem = flow.runnable_problem(flow.load_flow(FLOW_DIR))
+            if not ready and skipped and not problem:
+                waiting_only = all(s.endswith("(cloning)") for s in skipped)
+                self.last_result, self.last_exit = f"flow: waiting for {', '.join(skipped)}", 0 if waiting_only else 1
+            else:
+                line = runner.tick(ready, runner_calls(), FLOW_DIR, datetime.datetime.now().astimezone(), REVIEWS_ROOT)
+                self.last_exit = 1 if line.startswith("flow: not run") else 0
+                self.last_result = f"{line}; skipped {', '.join(skipped)}" if skipped and not line.startswith("flow: not run") else line
         except Exception as e:  # a crashed tick is reported in the watch bar, not left running
             self.last_result, self.last_exit = f"flow: tick crashed ({e!r})", -1
-        else:
-            self.last_result, self.last_exit = line, 1 if line.startswith("flow: not run") else 0
         log.write(self.last_result + "\n")
 
     def loop(self) -> None:
@@ -885,15 +1247,15 @@ def _step_file(file: str) -> str:
     return file
 
 
-def open_in_ghostty(number: int) -> dict:
-    report = REVIEWS / f"{number}.md"
+def open_in_ghostty(t: Target, number: int) -> dict:
+    report = t.folder / f"{number}.md"
     if not report.is_file():
-        raise DeskError(HTTPStatus.NOT_FOUND, f"no review report for #{number}")
+        raise DeskError(HTTPStatus.NOT_FOUND, f"no review report for {t.repo} #{number}")
     if not GHOSTTY_APP.is_dir():
         raise DeskError(HTTPStatus.CONFLICT, f"Ghostty isn't installed at {GHOSTTY_APP}; set ghostty_app in desk.config.json")
-    workdir = REPO_CHECKOUT if REPO_CHECKOUT.is_dir() else REVIEWS
+    workdir = t.checkout if t.checkout.is_dir() else t.folder
     prompt = (
-        f"Read my review of PR #{number} at {report}. The PR is https://github.com/{REPO}/pull/{number}, "
+        f"Read my review of PR #{number} at {report}. The PR is https://github.com/{t.repo}/pull/{number}, "
         f"and its head is fetched locally as refs/desk/pr/{number}; don't check out or switch branches. "
         "Don't post anything to GitHub. Summarize the review in a few lines, then wait for my questions."
     )
@@ -913,11 +1275,42 @@ def _try_number(data: dict) -> int:
     return number
 
 
+def _try_target(data: dict) -> Target:
+    """The repo a try runs on: the one named, or the only enabled repo when none is."""
+    named = data.get("repo")
+    if named:
+        try:
+            owner, name = repos.normalise(str(named)).split("/")
+        except repos.RepoError as e:
+            raise DeskError(HTTPStatus.BAD_REQUEST, str(e))
+        t = target(owner, name)
+        if not (t.watched and t.enabled):
+            raise DeskError(HTTPStatus.BAD_REQUEST, f"{t.repo} isn't an enabled repo in the list")
+    else:
+        enabled = enabled_targets()
+        if len(enabled) != 1:
+            raise DeskError(HTTPStatus.BAD_REQUEST, "Pick a repo")
+        t = enabled[0]
+    _checkout(t)
+    return t
+
+
+def _keep_try() -> dict:
+    repo = runner.TRIAL.status().get("repo")
+    if not repo:
+        raise runner.RunnerError("nothing to keep")
+    return runner.TRIAL.keep(runner_config(_target_by_repo(repo)), FLOW_DIR)
+
+
+def skill_dirs() -> list[Path]:
+    return [USER_SKILLS] + [t.checkout / ".claude/skills" for t in targets() if t.checkout.is_dir()]
+
+
 def flow_get(path: str):
     if path == "/api/flow":
         return flow_payload()
     if path == "/api/skills":
-        return flow.list_skills([USER_SKILLS, REPO_CHECKOUT / ".claude/skills"])
+        return flow.list_skills(skill_dirs())
     if path == "/api/flow/try":
         return runner.TRIAL.status()
     return None
@@ -929,6 +1322,8 @@ def flow_post(path: str, data: dict):
         instructions = data.get("instructions")
         if isinstance(instructions, str) and len(instructions) > MAX_STEP_INSTRUCTIONS_CHARS:
             raise DeskError(HTTPStatus.BAD_REQUEST, f"keep the instructions under {MAX_STEP_INSTRUCTIONS_CHARS} characters")
+        if isinstance(data.get("settings"), dict):
+            data = {**data, "settings": {k: v for k, v in data["settings"].items() if k != "repos"}}
         return dataclasses.asdict(flow.save_step(FLOW_DIR, _step_file(match.group(1)), data))
     if path == "/api/flow/add":
         return dataclasses.asdict(flow.add_custom_step(FLOW_DIR))
@@ -942,14 +1337,20 @@ def flow_post(path: str, data: dict):
             raise DeskError(HTTPStatus.BAD_REQUEST, "files must be a list of step file names")
         return flow_payload(flow.reorder(FLOW_DIR, files))
     if path == "/api/flow/reset":
-        return {"backup": str(flow.reset_to_starter(FLOW_DIR, STARTER_DIR))}
+        with REPOS_LOCK:
+            entries = flow.find_entries(FLOW_DIR)
+            backup = flow.reset_to_starter(FLOW_DIR, STARTER_DIR)
+            if entries:
+                flow.set_find_entries(FLOW_DIR, entries)
+        return {"backup": str(backup)}
     if path == "/api/flow/open":
         subprocess.run(["open", str(FLOW_DIR)], check=False, capture_output=True, timeout=10)
         return {"opened": True}
     if path == "/api/flow/try":
-        return runner.TRIAL.start(runner_config(), runner_calls(), FLOW_DIR, _try_number(data))
+        number = _try_number(data)
+        return runner.TRIAL.start(runner_config(_try_target(data)), runner_calls(), FLOW_DIR, number)
     if path == "/api/flow/try/keep":
-        return runner.TRIAL.keep(runner_config(), FLOW_DIR)
+        return _keep_try()
     if path == "/api/flow/try/discard":
         runner.TRIAL.discard()
         return runner.TRIAL.status()
@@ -991,7 +1392,7 @@ class Handler(BaseHTTPRequestHandler):
         path, _, query = self.path.partition("?")
         try:
             if path in ("/", "/index.html"):
-                client_config = json.dumps({"repo": REPO, "watch_channel": WATCH_CHANNEL, "linear_workspace": LINEAR_WORKSPACE})
+                client_config = json.dumps({"watch_channel": WATCH_CHANNEL, "linear_workspace": LINEAR_WORKSPACE})
                 html = (APP_DIR / "index.html").read_text().replace("__DESK_TOKEN__", SESSION_TOKEN).replace("__DESK_CONFIG__", client_config)
                 return self._send(HTTPStatus.OK, html.encode(), "text/html; charset=utf-8")
             if path in STATIC:
@@ -1004,22 +1405,25 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(HTTPStatus.OK, {"token": SESSION_TOKEN})
             if path == "/api/watcher":
                 return self._json(HTTPStatus.OK, WATCHER.snapshot())
+            if path == "/api/repos":
+                return self._json(HTTPStatus.OK, repos_payload())
             log_match = LOG_ROUTE.match(path)
             if log_match:
-                return self._send(HTTPStatus.OK, step_log(log_match.group(1)), "text/plain; charset=utf-8")
+                return self._send(HTTPStatus.OK, step_log(*log_match.groups()), "text/plain; charset=utf-8")
             if path == "/api/skills" or path.startswith("/api/flow"):
                 result = flow_get(path)
                 if result is None:
                     return self._send(HTTPStatus.NOT_FOUND, b"not found", "text/plain")
                 return self._json(HTTPStatus.OK, result)
             match = ROUTE.match(path)
-            if match and match.group(2) == "snippet":
-                index = int(dict(p.split("=", 1) for p in query.split("&") if "=" in p).get("i", "-1"))
-                return self._json(HTTPStatus.OK, snippet(int(match.group(1)), index))
-            if match and match.group(2) == "status":
-                return self._json(HTTPStatus.OK, pr_status(int(match.group(1))))
-            if match and match.group(2) == "diff":
-                return self._json(HTTPStatus.OK, pr_diff(int(match.group(1))))
+            if match and match.group(4) in ("snippet", "status", "diff"):
+                t, number, action = target(match.group(1), match.group(2)), int(match.group(3)), match.group(4)
+                if action == "snippet":
+                    index = int(dict(p.split("=", 1) for p in query.split("&") if "=" in p).get("i", "-1"))
+                    return self._json(HTTPStatus.OK, snippet(t, number, index))
+                if action == "status":
+                    return self._json(HTTPStatus.OK, pr_status(t, number))
+                return self._json(HTTPStatus.OK, pr_diff(t, number))
             return self._send(HTTPStatus.NOT_FOUND, b"not found", "text/plain")
         except DeskError as e:
             return self._json(e.status, {"error": str(e)})
@@ -1048,36 +1452,42 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/watcher/run":
                 started = WATCHER.start(manual=True)
                 return self._json(HTTPStatus.OK, {"started": started, **WATCHER.snapshot()})
+            if self.path in REPO_ACTIONS:
+                if not isinstance(data, dict):
+                    raise DeskError(HTTPStatus.BAD_REQUEST, "send a JSON object")
+                REPO_ACTIONS[self.path](data)
+                return self._json(HTTPStatus.OK, repos_payload())
             match = ROUTE.match(self.path)
             if not match:
                 return self._send(HTTPStatus.NOT_FOUND, b"not found", "text/plain")
+            t = target(match.group(1), match.group(2))
             body = str(data.get("body", "")).strip()
             if len(body) > MAX_COMMENT_CHARS:
                 raise DeskError(HTTPStatus.BAD_REQUEST, f"keep it under {MAX_COMMENT_CHARS} characters")
-            number = int(match.group(1))
-            if match.group(2) == "approve":
-                return self._json(HTTPStatus.OK, approve(number, body))
-            if match.group(2) == "recheck":
-                return self._json(HTTPStatus.OK, RECHECKS.start(number))
-            if match.group(2) == "terminal":
-                return self._json(HTTPStatus.OK, open_in_ghostty(number))
-            if match.group(2) == "drafts":
-                return self._json(HTTPStatus.OK, save_draft(number, data, body))
-            if match.group(2) == "comment":
-                return self._json(HTTPStatus.OK, post_line_comment(number, data, body))
-            if match.group(2) == "review":
-                return self._json(HTTPStatus.OK, submit_review(number, str(data.get("event", "")), body))
-            if match.group(2) == "viewed":
-                return self._json(HTTPStatus.OK, set_viewed(number, str(data.get("head", "")), str(data.get("path", "")), bool(data.get("viewed"))))
-            if match.group(3) is not None:
-                index = int(match.group(3))
-                if match.group(4) == "/dismiss":
-                    return self._json(HTTPStatus.OK, set_dismissed(number, index, bool(data.get("dismissed"))))
+            number, action = int(match.group(3)), match.group(4)
+            if action == "approve":
+                return self._json(HTTPStatus.OK, approve(t, number, body))
+            if action == "recheck":
+                return self._json(HTTPStatus.OK, RECHECKS.start(t, number))
+            if action == "terminal":
+                return self._json(HTTPStatus.OK, open_in_ghostty(t, number))
+            if action == "drafts":
+                return self._json(HTTPStatus.OK, save_draft(t, number, data, body))
+            if action == "comment":
+                return self._json(HTTPStatus.OK, post_line_comment(t, number, data, body))
+            if action == "review":
+                return self._json(HTTPStatus.OK, submit_review(t, number, str(data.get("event", "")), body))
+            if action == "viewed":
+                return self._json(HTTPStatus.OK, set_viewed(t, number, str(data.get("head", "")), str(data.get("path", "")), bool(data.get("viewed"))))
+            if match.group(5) is not None:
+                index = int(match.group(5))
+                if match.group(6) == "/dismiss":
+                    return self._json(HTTPStatus.OK, set_dismissed(t, number, index, bool(data.get("dismissed"))))
                 if not body:
                     raise DeskError(HTTPStatus.BAD_REQUEST, "the comment is empty")
-                if match.group(4) == "/post":
-                    return self._json(HTTPStatus.OK, post_comment(number, index, body))
-                return self._json(HTTPStatus.OK, save_edit(number, index, body))
+                if match.group(6) == "/post":
+                    return self._json(HTTPStatus.OK, post_comment(t, number, index, body))
+                return self._json(HTTPStatus.OK, save_edit(t, number, index, body))
             return self._send(HTTPStatus.NOT_FOUND, b"not found", "text/plain")
         except DeskError as e:
             return self._json(e.status, {"error": str(e)})
@@ -1091,12 +1501,30 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(HTTPStatus.BAD_REQUEST, {"error": "bad request"})
 
 
+def _find_step_lists_repos() -> bool:
+    for step in flow.load_flow(FLOW_DIR).steps:
+        if step.kind == "find":
+            return bool(flow._front_matter_field((FLOW_DIR / step.file).read_text(), "repos"))
+    return True
+
+
+def startup(now: datetime.datetime | None = None) -> None:
+    """Create the flow, seed its repo list from the config once, and move old top-level reviews into the first repo."""
+    flow.ensure_flow(FLOW_DIR, STARTER_DIR)
+    REVIEWS_ROOT.mkdir(parents=True, exist_ok=True)
+    if REPO and not _find_step_lists_repos():
+        try:
+            flow.set_find_entries(FLOW_DIR, [repos.Entry(repos.normalise(REPO), str(REPO_CHECKOUT or ""))])
+        except (repos.RepoError, flow.StepError) as e:
+            sys.stderr.write(f"couldn't seed the repo list from {CONFIG_FILE}: {e}\n")
+    _migrate_into_first(now)
+    for t in enabled_targets():
+        CLONES.ensure(t)
+
+
 if __name__ == "__main__":
-    if not REPO:
-        sys.exit(f"Set \"repo\" (owner/name) in {CONFIG_FILE}; see desk.config.example.json")
     if RUNNER not in RUNNERS:
         sys.exit(f"\"runner\" in {CONFIG_FILE} must be one of {', '.join(RUNNERS)}, not {RUNNER!r}")
-    flow.ensure_flow(FLOW_DIR, STARTER_DIR)
-    DESK_DOCS.mkdir(parents=True, exist_ok=True)
+    startup()
     threading.Thread(target=WATCHER.loop, daemon=True).start()
     ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()

@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest import mock
 
 import flow
+import repos
 from flow import Step, StepError
 
 STARTER = Path(__file__).resolve().parent.parent / "flow.starter"
@@ -119,6 +120,7 @@ class FlowTests(unittest.TestCase):
             self.assertTrue((d / "05-notify.md").exists())
             self.assertFalse((d / "04-notify.md").exists())
             self.assertEqual([s.kind for s in flow.load_flow(d).steps], ["find", "review", "double-check", "custom", "notify"])
+            flow.set_find_entries(d, [repos.Entry("acme/web")])
             self.assertIsNone(flow.runnable_problem(flow.load_flow(d)))
 
     def test_delete_builtin_refused(self):
@@ -305,14 +307,54 @@ class FlowTests(unittest.TestCase):
             self.assertNotEqual(flow.load_flow(d).steps[1].instructions, "mine")
 
     def test_starter_flow_is_runnable_and_generic(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = seeded(tmp)
+            flow.set_find_entries(d, [repos.Entry("acme/web")])
+            self.assertIsNone(flow.runnable_problem(flow.load_flow(d)))
         loaded = flow.load_flow(STARTER)
         self.assertEqual(loaded.errors, [])
-        self.assertIsNone(flow.runnable_problem(loaded))
         self.assertEqual([s.name for s in loaded.steps], ["Find PRs", "Review", "Double-check", "Notify"])
         text = " ".join(p.read_text() for p in STARTER.glob("*.md"))
         self.assertNotIn("linear", text.lower())
         for company_shape in (r"\b[A-Z]{2,5}-\d+\b", r"\b[UC](?=[A-Z]*[0-9])[0-9A-Z]{8,}\b", r"github\.com/", r"#[a-z][a-z-]+"):
             self.assertNotRegex(text, company_shape)
+
+    def test_starter_has_no_repos_and_is_not_runnable(self):
+        loaded = flow.load_flow(STARTER)
+        self.assertEqual(flow.runnable_problem(loaded), "Add a repo to watch")
+        self.assertEqual(flow.find_entries(STARTER), [])
+
+    def test_one_enabled_repo_makes_the_flow_runnable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = seeded(tmp)
+            flow.set_find_entries(d, [repos.Entry("acme/web", enabled=False), repos.Entry("acme/api")])
+            self.assertIsNone(flow.runnable_problem(flow.load_flow(d)))
+
+    def test_disabled_repos_only_is_not_runnable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = seeded(tmp)
+            flow.set_find_entries(d, [repos.Entry("acme/web", enabled=False)])
+            self.assertEqual(flow.runnable_problem(flow.load_flow(d)), "Add a repo to watch")
+
+    def test_save_step_rejects_a_bad_repo_list(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = seeded(tmp)
+            before = listing(d)
+            for bad in ("nope", [{"repo": "not a repo"}], [{"repo": "acme/web"}, {"repo": "ACME/web"}]):
+                with self.subTest(bad=repr(bad)), self.assertRaises(StepError):
+                    flow.save_step(d, "01-find.md", {"settings": {"repos": bad}})
+            self.assertEqual(listing(d), before)
+
+    def test_set_find_entries_keeps_instructions_and_other_settings(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = seeded(tmp)
+            flow.save_step(d, "01-find.md", {"instructions": "only backend", "settings": {"look_back_days": 5}})
+            flow.set_find_entries(d, [repos.Entry("acme/web", "/src/web"), repos.Entry("acme/api", enabled=False)])
+            step = flow.load_flow(d).steps[0]
+            self.assertEqual(step.instructions, "only backend")
+            self.assertEqual(step.settings["look_back_days"], 5)
+            self.assertEqual(flow.find_entries(d), [repos.Entry("acme/web", "/src/web"), repos.Entry("acme/api", enabled=False)])
+            self.assertEqual([p.name for p in d.iterdir() if p.name.startswith(".")], [])
 
     def test_list_skills_reads_description_first_line(self):
         with tempfile.TemporaryDirectory() as tmp:

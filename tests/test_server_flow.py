@@ -10,6 +10,8 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 
+import flow
+import repos
 import runner
 import server
 
@@ -44,8 +46,11 @@ class ServerFlowTest(unittest.TestCase):
         root = Path(self.tmp.name)
         self.flow_dir = root / "flow"
         shutil.copytree(STARTER, self.flow_dir)
-        self.reviews = root / "reviews"
-        self.reviews.mkdir()
+        flow.set_find_entries(self.flow_dir, [repos.Entry("acme/web")])
+        self.reviews_root = root / "reviews"
+        self.reviews = repos.folder(self.reviews_root, "acme/web")
+        self.reviews.mkdir(parents=True)
+        self.checkout = root / "clones" / "acme" / "web"
         self.skills = root / "skills"
         self.trial = FakeTrial()
         self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
@@ -54,11 +59,10 @@ class ServerFlowTest(unittest.TestCase):
         for name, value in {
             "FLOW_DIR": self.flow_dir,
             "STARTER_DIR": STARTER,
-            "REVIEWS": self.reviews,
-            "WATCH_STATE": self.reviews / "state.json",
+            "REVIEWS_ROOT": self.reviews_root,
+            "CLONES_ROOT": root / "clones",
             "WATCHER_LOG": root / "watcher.log",
             "USER_SKILLS": self.skills,
-            "REPO_CHECKOUT": root / "checkout",
             "RUNNER": "flow",
             "ALLOWED_HOSTS": hosts,
             "ALLOWED_ORIGINS": {f"http://{h}" for h in hosts},
@@ -93,16 +97,16 @@ class ServerFlowTest(unittest.TestCase):
 
     def test_open_in_ghostty_starts_claude_on_the_report_in_the_checkout(self):
         (self.reviews / "42.md").write_text("# PR #42: x\n")
-        checkout = Path(self.tmp.name) / "checkout"
-        checkout.mkdir()
+        checkout = self.checkout
+        checkout.mkdir(parents=True)
         app = Path(self.tmp.name) / "Ghostty.app"
         app.mkdir()
         runs = []
         fake_run = lambda argv, **kw: runs.append(argv) or subprocess.CompletedProcess(argv, 0, "", "")
         with mock.patch.object(server, "GHOSTTY_APP", app), mock.patch.object(server.subprocess, "run", fake_run):
-            status, data = self.request("POST", "/api/pr/42/terminal", {})
-            missing_status, missing = self.request("POST", "/api/pr/7/terminal", {})
-            forbidden_status, _ = self.request("POST", "/api/pr/42/terminal", {}, token=False)
+            status, data = self.request("POST", "/api/pr/acme/web/42/terminal", {})
+            missing_status, missing = self.request("POST", "/api/pr/acme/web/7/terminal", {})
+            forbidden_status, _ = self.request("POST", "/api/pr/acme/web/42/terminal", {}, token=False)
         self.assertEqual((status, data), (200, {"opened": 42}))
         self.assertEqual(len(runs), 1)
         argv = runs[0]
@@ -112,13 +116,13 @@ class ServerFlowTest(unittest.TestCase):
         self.assertIn(str(self.reviews / "42.md"), argv[-1])
         self.assertIn("refs/desk/pr/42", argv[-1])
         self.assertEqual(missing_status, 404)
-        self.assertIn("#7", missing["error"])
+        self.assertIn("acme/web #7", missing["error"])
         self.assertEqual(forbidden_status, 403)
 
     def test_open_in_ghostty_explains_when_ghostty_is_missing(self):
         (self.reviews / "42.md").write_text("# PR #42: x\n")
         with mock.patch.object(server, "GHOSTTY_APP", Path(self.tmp.name) / "nope.app"), mock.patch.object(server.subprocess, "run") as run:
-            status, data = self.request("POST", "/api/pr/42/terminal", {})
+            status, data = self.request("POST", "/api/pr/acme/web/42/terminal", {})
         self.assertEqual(status, 409)
         self.assertIn("ghostty_app", data["error"])
         run.assert_not_called()
@@ -130,7 +134,7 @@ class ServerFlowTest(unittest.TestCase):
         status, data = self.request("GET", "/api/flow")
         self.assertEqual(status, 200)
         self.assertEqual([s["name"] for s in data["steps"]], ["Find PRs", "Review", "Double-check", "Notify"])
-        self.assertEqual(data["steps"][0]["settings"]["source"], "review-requested")
+        self.assertEqual(data["steps"][0]["settings"]["source"], "all")
         self.assertEqual(data["errors"], [])
         self.assertIsNone(data["problem"])
         self.assertEqual(set(data["contracts"]), set(runner.contracts()))
@@ -207,6 +211,23 @@ class ServerFlowTest(unittest.TestCase):
         self.assertEqual(Path(data["backup"]).joinpath("02-review.md").read_text(), "broken")
         self.assertEqual(self.files(), sorted(p.name for p in STARTER.glob("*.md")))
 
+    def test_reset_keeps_the_repo_list(self):
+        listed = [repos.Entry("acme/web", "", True), repos.Entry("acme/api", "", False)]
+        flow.set_find_entries(self.flow_dir, listed)
+        (self.flow_dir / "02-review.md").write_text("broken")
+        status, _ = self.request("POST", "/api/flow/reset", {})
+        self.assertEqual(status, 200)
+        self.assertEqual(flow.find_entries(self.flow_dir), listed)
+        self.assertNotEqual((self.flow_dir / "02-review.md").read_text(), "broken")
+
+    def test_step_saves_never_change_the_repo_list(self):
+        listed = [repos.Entry("acme/web", "", True)]
+        flow.set_find_entries(self.flow_dir, listed)
+        status, saved = self.request("POST", "/api/flow/steps/01-find.md", {"settings": {"label": "x", "repos": []}})
+        self.assertEqual(status, 200)
+        self.assertEqual(saved["settings"]["label"], "x")
+        self.assertEqual(flow.find_entries(self.flow_dir), listed)
+
     def test_open_runs_open_on_flow_dir(self):
         with mock.patch.object(server.subprocess, "run") as run:
             status, data = self.request("POST", "/api/flow/open", {})
@@ -224,7 +245,7 @@ class ServerFlowTest(unittest.TestCase):
         self.assertIn("64000", data["error"])
 
     def test_pr_routes_keep_comment_limit(self):
-        status, data = self.request("POST", "/api/pr/1/items/0", {"body": "x" * (server.MAX_COMMENT_CHARS + 1)})
+        status, data = self.request("POST", "/api/pr/acme/web/1/items/0", {"body": "x" * (server.MAX_COMMENT_CHARS + 1)})
         self.assertEqual(status, 400)
         self.assertEqual(data["error"], f"keep it under {server.MAX_COMMENT_CHARS} characters")
 
@@ -236,18 +257,20 @@ class ServerFlowTest(unittest.TestCase):
         self.assertEqual([(s["name"], s["description"]) for s in data], [("tidy", "Tidy up")])
 
     def test_try_routes(self):
+        self.checkout.mkdir(parents=True)
         status, data = self.request("GET", "/api/flow/try")
         self.assertEqual((status, data["state"]), (200, "idle"))
         status, data = self.request("POST", "/api/flow/try", {"number": 42})
         self.assertEqual((status, data["number"]), (200, 42))
         cfg, _, flow_dir, number = self.trial.started[0]
-        self.assertEqual((cfg.reviews, flow_dir, number), (self.reviews, self.flow_dir, 42))
+        self.assertEqual((cfg.repo, cfg.reviews, cfg.checkout, flow_dir, number), ("acme/web", self.reviews, self.checkout, self.flow_dir, 42))
         status, data = self.request("POST", "/api/flow/try/keep", {})
         self.assertEqual((status, data["error"]), (409, "nothing to keep"))
         status, data = self.request("POST", "/api/flow/try/discard", {})
         self.assertEqual((status, data["state"]), (200, "idle"))
 
     def test_try_conflict_is_409_with_message(self):
+        self.checkout.mkdir(parents=True)
         self.trial.start_error = runner.RunnerError("#42 is already running")
         status, data = self.request("POST", "/api/flow/try", {"number": 42})
         self.assertEqual((status, data["error"]), (409, "#42 is already running"))
@@ -264,9 +287,9 @@ class ServerFlowTest(unittest.TestCase):
         (self.reviews / "state.json").write_text(json.dumps({"step_failures": failures}))
         status, data = self.request("GET", "/api/watcher")
         self.assertEqual(status, 200)
-        self.assertEqual(data["source_label"], "review requests")
+        self.assertEqual(data["source_label"], "open PRs")
         self.assertEqual(data["hours_label"], "Mon–Fri, 9–17")
-        self.assertEqual([f["pr"] for f in data["step_failures"]], [5, 4, 3])
+        self.assertEqual([(f["pr"], f["repo"]) for f in data["step_failures"]], [(5, "acme/web"), (4, "acme/web"), (3, "acme/web")])
 
     def test_step_logs_are_served_as_text_without_a_token(self):
         logs = self.reviews / "logs"
@@ -275,15 +298,16 @@ class ServerFlowTest(unittest.TestCase):
         (logs / "try-5.double-check.md").write_text("# report")
         (self.reviews / "state.json").write_text("{}")
         for name, body in (("5.log", "===== 5 · Review"), ("try-5.double-check.md", "# report")):
-            status, data = self.request("GET", f"/api/logs/{name}", token=False)
+            status, data = self.request("GET", f"/api/logs/acme/web/{name}", token=False)
             self.assertEqual((status, data), (200, body))
+        self.assertEqual(self.request("GET", "/api/logs/acme/api/5.log", token=False)[0], 404)
         for name in ("../state.json", "..%2Fstate.json", "state.json", "5.txt", "6.log", "5.Review.md", "x5.log"):
             with self.subTest(name=name):
-                status, data = self.request("GET", f"/api/logs/{name}", token=False)
+                status, data = self.request("GET", f"/api/logs/acme/web/{name}", token=False)
                 self.assertEqual(status, 404)
                 self.assertNotIn("{}", str(data))
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
-        conn.request("GET", "/api/logs/5.log", headers={"Host": "evil.example"})
+        conn.request("GET", "/api/logs/acme/web/5.log", headers={"Host": "evil.example"})
         self.assertEqual(conn.getresponse().status, 403)
         conn.close()
 
@@ -323,16 +347,19 @@ class ServerFlowTest(unittest.TestCase):
         self.assertFalse(server.Watcher.in_working_hours(datetime.datetime(2026, 12, 12, 11, 0)))
 
     def test_flow_tick_result_becomes_last_result(self):
+        (self.checkout / ".git").mkdir(parents=True)
         for line, exit_code in (("flow: reviewed #7", 0), ("flow: not run (Notify must be last)", 1)):
             with self.subTest(line=line), mock.patch.object(runner, "tick", return_value=line) as tick:
                 watcher = server.Watcher()
                 watcher._tick()
                 self.assertEqual((watcher.last_result, watcher.last_exit), (line, exit_code))
-                cfg, _, flow_dir, now = tick.call_args[0]
-                self.assertEqual((cfg.repo, cfg.reviews, flow_dir), (server.REPO, self.reviews, self.flow_dir))
+                targets, _, flow_dir, now, shared = tick.call_args[0]
+                self.assertEqual([(c.repo, c.reviews, c.checkout) for c in targets], [("acme/web", self.reviews, self.checkout)])
+                self.assertEqual((flow_dir, shared), (self.flow_dir, self.reviews_root))
                 self.assertIsNotNone(now.tzinfo)
 
     def test_flow_tick_crash_is_reported(self):
+        (self.checkout / ".git").mkdir(parents=True)
         with mock.patch.object(runner, "tick", side_effect=RuntimeError("boom")):
             watcher = server.Watcher()
             watcher._tick()
@@ -340,15 +367,58 @@ class ServerFlowTest(unittest.TestCase):
         self.assertIn("boom", watcher.last_result)
         self.assertIsNone(watcher.running_since)
 
+    def test_tick_waits_for_a_repo_that_isnt_ready_and_says_why(self):
+        clones = server.Clones(start_thread=lambda work: None, run=None)
+        with mock.patch.object(server, "CLONES", clones), mock.patch.object(runner, "tick") as tick:
+            for setup, line, exit_code in (
+                (lambda: clones.cloning.add("acme/web"), "flow: waiting for acme/web (cloning)", 0),
+                (lambda: (clones.cloning.discard("acme/web"), clones.errors.update({"acme/web": "boom"})), "flow: waiting for acme/web (clone failed)", 1),
+                (lambda: clones.errors.clear(), "flow: waiting for acme/web (no checkout yet)", 1),
+            ):
+                with self.subTest(line=line):
+                    setup()
+                    watcher = server.Watcher()
+                    watcher._tick()
+                    self.assertEqual((watcher.last_result, watcher.last_exit), (line, exit_code))
+        tick.assert_not_called()
+
+    def test_tick_reviews_the_ready_repos_and_names_the_skipped_ones(self):
+        (self.checkout / ".git").mkdir(parents=True)
+        flow.set_find_entries(self.flow_dir, [repos.Entry("acme/web"), repos.Entry("acme/api")])
+        with mock.patch.object(runner, "tick", return_value="flow: reviewed #7") as tick:
+            watcher = server.Watcher()
+            watcher._tick()
+        self.assertEqual(watcher.last_result, "flow: reviewed #7; skipped acme/api (no checkout yet)")
+        self.assertEqual([cfg.repo for cfg in tick.call_args[0][0]], ["acme/web"])
+
+    def test_tick_with_no_enabled_repo_still_asks_for_one(self):
+        flow.set_find_entries(self.flow_dir, [repos.Entry("acme/web", "", False)])
+        watcher = server.Watcher()
+        watcher._tick()
+        self.assertEqual(watcher.last_result, "flow: not run (Add a repo to watch)")
+
     def test_runner_key_pr_watch_keeps_old_tick(self):
+        self.checkout.mkdir(parents=True)
+        (self.reviews_root / "3.md").write_text("# PR #3")
         done = subprocess.CompletedProcess([], 0, stdout="noise\npr-watch: reviewed #3\n", stderr="")
-        with mock.patch.object(server, "RUNNER", "pr-watch"), mock.patch.object(runner, "tick") as tick, \
-                mock.patch.object(server.subprocess, "run", return_value=done) as run:
+        with mock.patch.object(server, "RUNNER", "pr-watch"), mock.patch.object(server, "REPO", "acme/web"), \
+                mock.patch.object(runner, "tick") as tick, mock.patch.object(server.subprocess, "run", return_value=done) as run:
             watcher = server.Watcher()
             watcher._tick()
         tick.assert_not_called()
         self.assertEqual(run.call_args[0][0], [str(server.CLAUDE_BIN), "-p", server.WATCH_PROMPT, "--permission-mode", "auto"])
+        self.assertEqual(run.call_args[1]["cwd"], self.checkout)
         self.assertEqual((watcher.last_result, watcher.last_exit), ("pr-watch: reviewed #3", 0))
+        self.assertEqual(((self.reviews / "3.md").read_text(), (self.reviews_root / "3.md").exists()), ("# PR #3", False))
+
+    def test_pr_watch_without_an_enabled_repo_is_not_run(self):
+        flow.set_find_entries(self.flow_dir, [repos.Entry("acme/web", enabled=False)])
+        with mock.patch.object(server, "RUNNER", "pr-watch"), mock.patch.object(server, "REPO", "acme/web"), \
+                mock.patch.object(server.subprocess, "run") as run:
+            watcher = server.Watcher()
+            watcher._tick()
+        run.assert_not_called()
+        self.assertEqual((watcher.last_result, watcher.last_exit), ("pr-watch: acme/web is switched off in the repo list", 1))
 
 
 if __name__ == "__main__":

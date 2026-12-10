@@ -12,6 +12,8 @@ from functools import wraps
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import repos
+
 KINDS = ("find", "review", "double-check", "notify", "custom")
 BUILTIN_NAMES = {"find": "Find PRs", "review": "Review", "double-check": "Double-check", "notify": "Notify"}
 ALWAYS_ON_KINDS = ("find", "review")
@@ -20,7 +22,8 @@ REPORT_SECTION_NAMES = ("Review", "TL;DR", "Candidates checked and dropped")
 
 DEFAULTS = {
     "find": {
-        "source": "review-requested",
+        "source": "all",
+        "repos": [],
         "skip_own_and_bots": True,
         "hours": {"days": [1, 2, 3, 4, 5], "start": 9, "end": 17},
         "look_back_days": 2,
@@ -205,7 +208,16 @@ def runnable_problem(flow: Flow):
     if flow.errors:
         first = flow.errors[0]
         return f"{first['file']}: {first['reason']}"
-    return order_problem(flow.steps)
+    problem = order_problem(flow.steps)
+    if problem:
+        return problem
+    try:
+        entries = repos.parse_entries(flow.steps[0].settings.get("repos"))
+    except repos.RepoError as error:
+        return f"{flow.steps[0].file}: {error}"
+    if not any(entry.enabled for entry in entries):
+        return "Add a repo to watch"
+    return None
 
 
 def _checked_name(flow_dir: Path, file: str) -> Path:
@@ -241,6 +253,11 @@ def _validated_changes(file: str, data: dict) -> dict:
         bad = sorted(str(k) for k in settings if not isinstance(k, str) or not k.strip() or ":" in k or k in RESERVED_KEYS)
         if bad:
             raise StepError(file, f"settings keys not allowed: {', '.join(bad)}")
+        if "repos" in settings:
+            try:
+                repos.parse_entries(settings["repos"])
+            except repos.RepoError as error:
+                raise StepError(file, str(error))
         changes["settings"] = settings
     if "enabled" in data:
         if not isinstance(data["enabled"], bool):
@@ -312,6 +329,26 @@ def save_step(flow_dir: Path, file: str, data: dict) -> Step:
         ordered = [(new_file if f == file else f, text if f == file else (flow_dir / f).read_text()) for f in _md_files(flow_dir)]
         _commit(flow_dir, ordered)
     return step
+
+
+def find_entries(flow_dir: Path) -> list:
+    for step in load_flow(flow_dir).steps:
+        if step.kind == "find":
+            try:
+                return repos.parse_entries(step.settings.get("repos"))
+            except repos.RepoError:
+                return []
+    return []
+
+
+@_locked
+def set_find_entries(flow_dir: Path, entries: list) -> None:
+    for step in load_flow(flow_dir).steps:
+        if step.kind == "find":
+            step.settings["repos"] = repos.entries_to_value(entries)
+            _write_atomic(flow_dir / step.file, render_step(step))
+            return
+    raise StepError("flow", "there is no Find PRs step")
 
 
 def _numbered(position: int, file: str) -> str:
