@@ -317,6 +317,74 @@ table.diff tr.trow td { background: var(--gh-canvas); white-space: normal; font:
 .rv-wrap { position: relative; margin-left: auto; }
 [data-review-toggle] .chev { margin-left: 6px; vertical-align: -1px; }
 [data-review-toggle] .cnt { display: inline-block; min-width: 18px; margin-left: 6px; padding: 0 5px; border-radius: 999px; background: rgba(255,255,255,0.25); font-size: 0.74rem; }
+.askpanel { display: none; }
+body.ask-open:not(.mode-flow) .shell { max-width: none; }
+body.ask-open:not(.mode-flow) .desk { grid-template-columns: minmax(260px, 340px) minmax(0, 1fr) minmax(340px, 420px); }
+body.ask-open.mode-changes .desk { grid-template-columns: minmax(220px, 300px) minmax(0, 1fr) minmax(340px, 420px); }
+body.ask-open:not(.mode-flow) .askpanel { display: flex; }
+.askpanel { flex-direction: column; position: sticky; top: 16px; height: calc(100vh - 32px); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+@media (max-width: 1100px) { body.ask-open:not(.mode-flow) .askpanel { position: fixed; z-index: 25; top: 0; right: 0; bottom: 0; height: auto; width: min(420px, 94vw); border-radius: var(--radius) 0 0 var(--radius); box-shadow: -8px 0 30px rgba(0,0,0,0.35); } body.ask-open:not(.mode-flow) .desk, body.ask-open.mode-changes .desk { grid-template-columns: minmax(220px, 300px) minmax(0, 1fr); } }
+.ask-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.ask-head .spacer, .ask-send .spacer { flex: 1; }
+.ask-x { border: 0; background: none; color: var(--muted); font-size: 1.25rem; line-height: 1; padding: 2px 6px; border-radius: 6px; cursor: pointer; }
+.ask-x:hover { color: var(--fg); background: var(--sunken); }
+.ask-threads { display: grid; gap: 2px; padding: 6px; border-bottom: 1px solid var(--line); max-height: 30vh; overflow: auto; }
+.ask-trow { display: flex; align-items: baseline; gap: 10px; width: 100%; text-align: left; font: inherit; font-size: 0.84rem; padding: 6px 9px; border: 0; border-radius: 6px; background: none; color: var(--fg); cursor: pointer; }
+.ask-trow:hover { background: var(--sunken); }
+.ask-trow.active { background: var(--accent-soft); }
+.ask-trow .mono { font-size: 0.8rem; overflow-wrap: anywhere; }
+.ask-trow .meta { margin-left: auto; font-size: 0.76rem; color: var(--muted); white-space: nowrap; }
+.ask-tbar { display: flex; align-items: center; gap: 8px; justify-content: space-between; padding: 6px 12px; font-size: 0.76rem; color: var(--muted); border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.ask-log { flex: 1; overflow: auto; padding: 14px 12px; display: flex; flex-direction: column; gap: 14px; }
+.ask-empty { margin: auto 0; color: var(--muted); font-size: 0.88rem; text-align: center; padding: 0 12px; }
+.ask-msg { font-size: 0.9rem; line-height: 1.55; overflow-wrap: anywhere; }
+.ask-msg.mine { align-self: flex-end; max-width: 88%; padding: 8px 11px; border-radius: 10px; background: var(--accent-soft); white-space: pre-wrap; }
+.ask-msg.claude { display: grid; gap: 6px; }
+.ask-msg.claude .md > :first-child { margin-top: 0; } .ask-msg.claude .md > :last-child { margin-bottom: 0; }
+.ask-msg.claude pre { overflow-x: auto; }
+.ask-msg .who { font-size: 0.76rem; color: var(--muted); }
+.ask-msg.err { color: var(--crit); background: var(--crit-soft); padding: 8px 11px; border-radius: 8px; font-size: 0.84rem; }
+.ask-activity { display: inline-flex; align-items: center; gap: 6px; font-size: 0.8rem; color: var(--muted); }
+.ask-suggest { display: grid; gap: 6px; padding: 9px 11px; border: 1px dashed var(--clear); border-radius: 8px; background: var(--quote); font-size: 0.88rem; }
+.ask-suggest .lbl { font-size: 0.76rem; color: var(--clear); font-weight: 600; }
+.ask-suggest .md > :first-child { margin-top: 0; } .ask-suggest .md > :last-child { margin-bottom: 0; }
+.ask-suggest-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.ask-suggest .md { max-width: none; }
+.ask-foot { border-top: 1px solid var(--line); padding: 10px 12px; display: grid; gap: 8px; }
+.ask-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.ask-chip { font: inherit; font-size: 0.76rem; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--line); background: none; color: var(--muted); cursor: pointer; }
+.ask-chip:hover:not(:disabled) { color: var(--accent); border-color: var(--accent); }
+.ask-chip:disabled { opacity: 0.5; cursor: default; }
+.ask-box { display: grid; gap: 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); padding: 8px 10px; }
+.ask-box:focus-within { border-color: var(--accent); }
+.ask-focus { justify-self: start; display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 999px; background: var(--accent-soft); font-size: 0.76rem; }
+.ask-focus button { border: 0; background: none; color: var(--muted); cursor: pointer; padding: 0 0 0 2px; font-size: 0.9rem; line-height: 1; }
+.ask-box textarea { font: inherit; font-size: 0.9rem; line-height: 1.5; border: 0; background: none; color: var(--fg); resize: vertical; min-height: 54px; outline: none; padding: 0; }
+.ask-send { display: flex; align-items: center; gap: 8px; font-size: 0.74rem; color: var(--muted); }
+.ask-box .note { font-size: 0.78rem; } .ask-box .note:empty { display: none; } .ask-box .note.err { color: var(--crit); }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+[data-ask-toggle][aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
+table.diff .askc { position: absolute; right: 8px; top: 1px; width: 18px; height: 18px; display: none; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: 6px; background: var(--accent); color: var(--surface); font: 600 12px/1 var(--font-body); cursor: pointer; z-index: 1; }
+table.diff tr:not(.hh):hover .askc { display: flex; }
+.ask-card { margin: 8px 12px; max-width: 860px; border: 1px solid var(--gh-border); border-radius: 8px; background: var(--surface); font-size: 0.88rem; line-height: 1.5; }
+.ask-card.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.ask-card-head { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-bottom: 1px solid var(--gh-border); font-size: 0.78rem; color: var(--muted); }
+.ask-card-head .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); flex: none; }
+.ask-card-head .spacer { flex: 1; }
+.ask-card-head .ask-x { font-size: 1.1rem; margin-right: -6px; }
+.ask-card .ask-excerpt { margin: 0; padding: 8px 12px 0; color: var(--muted); }
+.ask-card .ask-suggest { margin: 8px 12px 10px; }
+.ask-card > :last-child:not(.ask-suggest):not(.ask-card-head) { padding-bottom: 10px; }
+.filetree .tfile .adot { color: var(--accent); font-size: 0.7rem; }
+#toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 60; width: max-content; max-width: min(640px, calc(100vw - 32px)); }
+#toast:empty { display: none; }
+.toast { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 12px 10px 16px; background: var(--surface); border: 1px solid var(--line); border-left: 0; border-radius: 10px; box-shadow: 0 12px 32px rgba(0,0,0,0.35); font-size: 0.9rem; }
+.toast .ok { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--clear); color: var(--surface); font-weight: 700; font-size: 0.8rem; flex: none; }
+.toast .ok.comment { background: var(--accent); } .toast .ok.changes { background: var(--crit); }
+.toast .msg { min-width: 0; } .toast .msg .ttl { color: var(--muted); }
+.toast .acts { display: flex; gap: 6px; margin-left: auto; align-items: center; }
+.row .sok { flex-shrink: 0; width: 16px; height: 16px; border-radius: 50%; background: var(--clear); color: var(--surface); display: grid; place-items: center; font-size: 0.66rem; font-weight: 700; }
+.pill.mine { background: var(--clear-soft); color: var(--clear); }
 #rv-modal:empty { display: none; }
 #rv-modal { position: fixed; inset: 0; z-index: 50; display: grid; place-items: start center; padding: 8vh 16px 16px; background: rgba(0,0,0,0.45); overflow-y: auto; }
 .rv-panel { width: min(640px, 100%); background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 16px 48px rgba(0,0,0,0.4); }
@@ -505,10 +573,12 @@ button.fchip.ghost:hover { color: var(--accent); border-color: var(--accent); }
         <p>The watcher adds each PR it reviews from <span class="watch-channel">your PR channel</span>. Pick one on the left to see its critical items and the comments ready to post.</p>
       </div>
     </main>
+    <aside class="askpanel" id="askpanel" aria-label="Ask Claude"></aside>
   </div>
   <section id="flow" aria-label="Review flow"></section>
 </div>
 <div id="rv-modal"></div>
+<div id="toast" role="status" aria-live="polite"></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.1.6/purify.min.js"></script>
@@ -523,6 +593,7 @@ const RECHECK_POLL_MS = 5000;
 const state = { reviews: [], selected: null, filter: "all", renderedKey: null, status: {}, expanded: new Set(),
   mode: "review", diffs: {}, fold: {}, treeFilter: "", activeFile: null,
   hl: {}, composer: null, reviewOpen: null, reviewBody: {}, reviewEvent: {}, reviewTab: "write",
+  ask: { open: false, thread: {}, pending: {}, draft: {}, polling: null, pendingEdit: null, hidden: {} },
   flow: null, flowError: null, flowSel: null, skills: null, skillsError: null, skillPop: false, skillQuery: "", drag: null,
   trial: null, trialNote: null, repoFilter: "", repos: null, reposError: null, repoAdd: { repo: "", checkout: "", error: "", busy: false }, tryRepo: null };
 const LANG_BY_EXT = { py: "python", js: "javascript", mjs: "javascript", cjs: "javascript", jsx: "javascript", ts: "typescript", tsx: "typescript", css: "css", scss: "scss", json: "json", yml: "yaml", yaml: "yaml", md: "markdown", sh: "bash", toml: "ini", ini: "ini", cfg: "ini", sql: "sql", xml: "xml", svg: "xml" };
@@ -641,7 +712,7 @@ function rowStatus(r) {
   if (r.pr_state === "MERGED") return ["merged", "Merged"];
   if (r.pr_state === "CLOSED") return ["muted", "Closed"];
   if (rechecking(r)) return ["fresh", "Re-checking…"];
-  if (myApproval(r)) return ["approved", "Approved"];
+  if (myApproval(r)) return ["approved", "You approved"];
   if (!r.critical_count) return ["clear", "Clean"];
   return open ? ["crit", `${open} open`] : ["muted", "All handled"];
 }
@@ -654,7 +725,7 @@ function queueRow(r, tags) {
   return `<li><button type="button" class="row" data-pr="${esc(r.key)}" aria-current="${r.key === state.selected}" title="${esc(hover)}">
       <span class="rid">${tags || r.watched === false ? repoTag(r) : ""}<span class="num">#${r.number}</span></span>
       <span class="ttl">${esc(r.title)}</span>
-      <span class="sdot ${cls}${fresh ? " new" : ""}" role="img" aria-label="${esc(status)}"></span>
+      ${cls === "approved" ? `<span class="sok" role="img" aria-label="You approved this">✓</span>` : `<span class="sdot ${cls}${fresh ? " new" : ""}" role="img" aria-label="${esc(status)}"></span>`}
     </button></li>`;
 }
 
@@ -796,6 +867,7 @@ function renderDetail() {
   if (!r) return;
   updateModeCounts();
   renderReviewModal();
+  renderAskPanel();
   if (state.mode === "flow") return;
   if (state.mode === "changes") return renderChanges(r);
   $("#filetree").innerHTML = "";
@@ -812,7 +884,7 @@ function renderDetail() {
       </div>
       ${ticketPanel(r.linear)}
       ${r.tldr_md ? `<div class="tldr"><p class="eyebrow">TL;DR</p><div class="md">${md(r.tldr_md)}</div></div>` : ""}
-      <div class="pathbar"><span class="label">Report</span><code id="report-path">${esc(r.report_path)}</code><button type="button" class="btn" data-copy-path>Copy</button><button type="button" class="btn" data-ghostty title="Open Ghostty in your checkout with Claude reading this review">Open in Ghostty</button></div>
+      <div class="pathbar"><span class="label">Report</span><code id="report-path">${esc(r.report_path)}</code><button type="button" class="btn" data-copy-path>Copy</button><button type="button" class="btn" data-ghostty title="Open Ghostty in your checkout with Claude reading this review">Open in Ghostty</button><button type="button" class="btn" data-ask-toggle aria-pressed="${state.ask.open}" title="Ask Claude (⌘J)">Ask Claude</button></div>
       ${recheckBlock(r)}
       <div id="approve-slot">${approveBlock(r)}</div>
     </section>
@@ -987,7 +1059,7 @@ function composerHtml(r) {
   const drafts = pendingDrafts(r).length;
   const buttons = c.editId
     ? `<button type="button" class="btn primary" data-lc-save>Update comment</button>`
-    : `<button type="button" class="btn" data-lc-single>Add single comment</button><button type="button" class="btn primary" data-lc-draft>${drafts ? "Add review comment" : "Start a review"}</button>`;
+    : `<button type="button" class="btn" data-lc-ask title="Ask Claude about these lines (⌘J)">Ask Claude</button><button type="button" class="btn" data-lc-single>Add single comment</button><button type="button" class="btn primary" data-lc-draft>${drafts ? "Add review comment" : "Start a review"}</button>`;
   const range = !c.editId && c.startIdx !== c.endIdx ? `<span class="lc-range">Commenting on ${rangeLabel(composerSpot(current())).replace("Lines", "lines")}</span>` : !c.editId ? `<span class="lc-range">Shift-click another line, or drag the +, to comment on a range</span>` : "";
   return `<div class="lc-composer">${range}<textarea id="lc-text" placeholder="Leave a comment (⌘↵ ${c.editId ? "to update" : drafts ? "adds it to your review" : "starts a review"})">${esc(c.text)}</textarea>
     <div class="lc-actions"><span class="note" id="lc-note"></span><button type="button" class="btn" data-lc-cancel>Cancel</button>${buttons}</div></div>`;
@@ -996,8 +1068,10 @@ function composerHtml(r) {
 function threadRow(r, diff, path, side, line, hi, li) {
   const here = lineComments(r).filter((c) => c.head === diff.head && c.path === path && c.side === side && c.line === line);
   const open = composerOn(r, path, hi) && state.composer.endIdx === li;
-  if (!here.length && !open) return "";
-  return `<tr class="trow"><td colspan="3"><div class="thread">${here.map((c) => commentBox(r, c)).join("")}${open ? composerHtml(r) : ""}</div></td></tr>`;
+  const cards = inlineAskCards(r, diff, path, side, line);
+  if (!here.length && !open && !cards) return "";
+  const thread = here.length || open ? `<div class="thread">${here.map((c) => commentBox(r, c)).join("")}${open ? composerHtml(r) : ""}</div>` : "";
+  return `<tr class="trow"><td colspan="3">${cards}${thread}</td></tr>`;
 }
 
 function diffRows(r, diff, f, marks) {
@@ -1010,7 +1084,7 @@ function diffRows(r, diff, f, marks) {
       const badge = hits.map((m) => `<button type="button" class="fmark" data-goto-item="${m.i}" title="${esc(m.c.title)}">● ${m.i + 1}</button>`).join("");
       const sign = l.k === "add" ? "+" : l.k === "del" ? "-" : " ";
       const cls = [l.k === "ctx" ? "" : l.k, hits.length ? "hit" : "", inComposerRange(r, f.path, hi, li) ? "commenting" : ""].join(" ").trim();
-      return `<tr class="${cls}" data-side="${side}" data-line="${line}" data-hunk="${hi}" data-idx="${li}"><td class="ln">${l.o ?? ""}</td><td class="ln">${l.n ?? ""}</td><td class="cd"><button type="button" class="addc" data-comment title="Comment on this line" aria-label="Comment on line ${line}">+</button><span class="sg">${sign}</span>${painted[hi][li] || " "}${badge}</td></tr>` +
+      return `<tr class="${cls}" data-side="${side}" data-line="${line}" data-hunk="${hi}" data-idx="${li}"><td class="ln">${l.o ?? ""}</td><td class="ln">${l.n ?? ""}</td><td class="cd"><button type="button" class="addc" data-comment title="Comment on this line" aria-label="Comment on line ${line}">+</button><button type="button" class="askc" data-ask-line title="Ask Claude about this line" aria-label="Ask Claude about line ${line}">?</button><span class="sg">${sign}</span>${painted[hi][li] || " "}${badge}</td></tr>` +
         threadRow(r, diff, f.path, side, line, hi, li);
     }).join("")).join("");
 }
@@ -1066,7 +1140,7 @@ function renderTree(r, diff) {
   const shown = diff.files.filter((f) => !q || f.path.toLowerCase().includes(q));
   const { root, squash } = buildTree(shown);
   const fileBtn = ({ f, idx, name }) => `<button type="button" class="tfile ${viewed.has(f.path) ? "is-viewed" : ""} ${state.activeFile === f.path ? "active" : ""}" data-goto-file="${idx}" title="${esc(f.path)}">
-      <span class="nm">${esc(name)}</span>${findings.some((m) => m.spot.file === f.path) ? `<span class="fdot" title="Open finding">●</span>` : ""}
+      <span class="nm">${esc(name)}</span>${findings.some((m) => m.spot.file === f.path) ? `<span class="fdot" title="Open finding">●</span>` : ""}${chatThreads(r).some((t) => t.anchor?.path === f.path) ? `<span class="adot" title="Has a Claude thread">●</span>` : ""}
       ${f.status === "added" ? `<span class="fst added">A</span>` : f.status === "deleted" ? `<span class="fst deleted">D</span>` : f.status === "renamed" ? `<span class="fst">R</span>` : ""}${viewed.has(f.path) ? `<span class="fst">✓</span>` : ""}</button>`;
   const walk = (node) => Object.entries(node.dirs).sort(([a], [b]) => a.localeCompare(b)).map(([name, child]) => {
     const [label, inner] = squash(name, child);
@@ -1238,6 +1312,328 @@ function handleReviewClick(e) {
   return true;
 }
 
+const ASK_POLL_MS = 700;
+const ASK_CHIPS = ["What could break?", "Which tests cover this?", "Explain this like I'm new to the codebase"];
+const chatThreads = (r) => r.chats || [];
+const wholePrThread = (r) => chatThreads(r).find((t) => !t.anchor);
+const threadRunning = (t) => Boolean(t?.job?.running);
+const sameAnchor = (a, b) => a && b && ["head", "path", "side", "line", "start_line", "start_side"].every((k) => (a[k] ?? null) === (b[k] ?? null));
+const anchorLabel = (a) => `${a.path.split("/").pop()}:${a.start_line ? `${a.start_line}–` : ""}${a.line}`;
+const cardHidden = (t) => state.ask.hidden[t.id] === t.messages.length && !threadRunning(t);
+
+function setCardHidden(id, count) {
+  if (count === null) delete state.ask.hidden[id];
+  else state.ask.hidden[id] = count;
+  try { localStorage.setItem("desk-ask-hidden", JSON.stringify(state.ask.hidden)); } catch (e) {}
+}
+
+const lastClaude = (t) => [...(t?.messages || [])].reverse().find((m) => m.role === "claude");
+
+function askSelection(r) {
+  const id = state.ask.thread[r.key] || "pr";
+  if (id === "new" && state.ask.pending[r.key]) return { id, thread: null, anchor: state.ask.pending[r.key] };
+  if (id !== "pr" && id !== "new") {
+    const thread = chatThreads(r).find((t) => t.id === id);
+    if (thread) return { id, thread, anchor: thread.anchor };
+  }
+  return { id: "pr", thread: wholePrThread(r) || null, anchor: null };
+}
+
+const draftKey = (r, id) => `${r.key}|${id}`;
+const suggestionAdded = (r, a, text) => lineComments(r).some((c) => c.path === a.path && c.side === a.side && c.line === a.line && c.body.trim() === text.trim());
+
+function setAskOpen(open) {
+  state.ask.open = open;
+  document.body.classList.toggle("ask-open", open);
+  document.querySelectorAll("[data-ask-toggle]").forEach((b) => b.setAttribute("aria-pressed", String(open)));
+  try { localStorage.setItem("desk-ask-open", open ? "1" : ""); } catch (e) {}
+  renderAskPanel(true);
+  if (open) $("#ask-text")?.focus({ preventScroll: true });
+}
+
+function startLineThread(r, anchor, text = "") {
+  const existing = chatThreads(r).find((t) => sameAnchor(t.anchor, anchor));
+  if (existing) state.ask.thread[r.key] = existing.id;
+  else { state.ask.pending[r.key] = anchor; state.ask.thread[r.key] = "new"; }
+  const id = existing ? existing.id : "new";
+  if (text) state.ask.draft[draftKey(r, id)] = text;
+  setAskOpen(true);
+  if (state.mode === "changes") renderDetail();
+  if (text && !threadRunning(existing)) sendAsk();
+}
+
+function messageHtml(r, t, m) {
+  if (m.role === "user") return `<div class="ask-msg mine">${esc(m.text)}</div>`;
+  if (m.role === "error") return `<div class="ask-msg err">Claude couldn't answer: ${esc(m.text)}</div>`;
+  const suggestion = m.suggestion && t?.anchor ? suggestionBox(r, t, m.suggestion) : "";
+  return `<div class="ask-msg claude"><span class="who">Claude</span><div class="md">${md(m.text)}</div>${suggestion}</div>`;
+}
+
+function suggestionBox(r, t, text) {
+  const added = suggestionAdded(r, t.anchor, text);
+  return `<div class="ask-suggest"><span class="lbl">Suggested review comment</span><div class="md">${md(text)}</div>
+    <div class="ask-suggest-actions">${added ? `<span class="pill clear">Added to your review</span>` : `<button type="button" class="btn go" data-ask-add="${t.id}">Add to review</button><button type="button" class="btn" data-ask-edit="${t.id}">Edit first</button>`}</div></div>`;
+}
+
+function liveHtml(job) {
+  if (!job?.running) return "";
+  const body = job.text ? `<div class="md">${md(job.text)}</div>` : "";
+  return `<span class="who">Claude</span>${body}<span class="ask-activity"><span class="spin"></span>${esc(job.activity || (job.text ? "Writing…" : "Thinking…"))}</span>`;
+}
+
+function askPanelHtml(r) {
+  const sel = askSelection(r);
+  const t = sel.thread;
+  const diffHead = state.diffs[r.key]?.head || r.current_head;
+  const rowBtn = (id, label, meta, mono, title = "") => `<button type="button" class="ask-trow ${sel.id === id ? "active" : ""}" data-ask-thread="${id}" ${title ? `title="${esc(title)}"` : ""}><span class="${mono ? "mono" : ""}">${esc(label)}</span><span class="meta">${esc(meta)}</span></button>`;
+  const meta = (th) => (threadRunning(th) ? "answering…" : th.anchor && diffHead && th.anchor.head !== diffHead ? "older commit" : `${th.messages.length} message${th.messages.length === 1 ? "" : "s"}`);
+  const pr = wholePrThread(r);
+  const rows = [rowBtn("pr", "Whole PR", pr ? meta(pr) : "", false)]
+    .concat(chatThreads(r).filter((th) => th.anchor).map((th) => rowBtn(th.id, anchorLabel(th.anchor), meta(th), true, th.anchor.path)))
+    .concat(state.ask.pending[r.key] && sel.id === "new" ? [rowBtn("new", anchorLabel(state.ask.pending[r.key]), "new", true)] : []);
+  const running = threadRunning(t);
+  const empty = sel.anchor
+    ? `Ask about <span class="mono">${esc(anchorLabel(sel.anchor))}</span>: what it does, what could go wrong, or ask for a review comment.`
+    : "Ask about the change, a concept, or how something works in the codebase.";
+  const messages = t?.messages?.length ? t.messages.map((m) => messageHtml(r, t, m)).join("") : `<p class="ask-empty">${empty}</p>`;
+  const chips = (sel.anchor ? [...ASK_CHIPS.slice(0, 2), "Draft a review comment"] : ASK_CHIPS)
+    .map((c) => `<button type="button" class="ask-chip" data-ask-chip="${esc(c)}" ${running ? "disabled" : ""}>${esc(c)}</button>`).join("");
+  const focus = sel.anchor ? `<span class="ask-focus mono" title="${esc(sel.anchor.path)}">${esc(anchorLabel(sel.anchor))}${sel.id === "new" ? `<button type="button" aria-label="Ask about the whole PR instead" data-ask-clear>×</button>` : ""}</span>` : `<span class="ask-focus">Whole PR</span>`;
+  return `<div class="ask-head"><strong>Ask Claude</strong><span class="spacer"></span>
+      <button type="button" class="btn" data-ask-ghostty ${t?.session_started ? "" : "disabled title=\"Ask something first\""}>Continue in Ghostty</button>
+      <button type="button" class="ask-x" data-ask-close aria-label="Close Ask Claude">×</button></div>
+    <div class="ask-threads" role="tablist" aria-label="Threads">${rows.join("")}</div>
+    ${t ? `<div class="ask-tbar"><span>${t.anchor ? `${esc(t.anchor.path)}${t.anchor.head !== diffHead ? " · asked at an older commit" : ""}` : "About the whole PR"}</span><button type="button" class="linkbtn" data-ask-delete="${t.id}" ${running ? "disabled" : ""}>Delete thread</button></div>` : ""}
+    <div class="ask-log" id="ask-log">${messages}<div class="ask-msg claude" id="ask-live" ${running ? "" : "hidden"}>${liveHtml(t?.job)}</div></div>
+    <div class="ask-foot">
+      <div class="ask-chips">${chips}</div>
+      <div class="ask-box">${focus}
+        <label class="sr-only" for="ask-text">Ask Claude</label>
+        <textarea id="ask-text" rows="3" placeholder="${sel.anchor ? "Ask about these lines…" : "Ask about this PR, a line, or a concept…"}">${esc(state.ask.draft[draftKey(r, sel.id)] || "")}</textarea>
+        <div class="ask-send"><span>Reads code only · never posts to GitHub</span><span class="spacer"></span><button type="button" class="btn primary" data-ask-send ${running ? "disabled" : ""}>Send</button></div>
+        <span class="note" id="ask-note"></span>
+      </div>
+    </div>`;
+}
+
+function renderAskPanel(force = false) {
+  const root = $("#askpanel");
+  const r = current();
+  if (!root) return;
+  if (!state.ask.open || !r || state.mode === "flow") { root.innerHTML = ""; delete root.dataset.sig; return; }
+  const sel = askSelection(r);
+  const t = sel.thread;
+  const sig = JSON.stringify([r.key, sel.id, t?.messages?.length, threadRunning(t), t?.session_started, state.ask.pending[r.key], pendingDrafts(r).length, state.diffs[r.key]?.head]);
+  if (!force && root.dataset.sig === sig) return updateLive(r);
+  const hadFocus = document.activeElement?.id === "ask-text";
+  root.dataset.sig = sig;
+  root.innerHTML = askPanelHtml(r);
+  const log = $("#ask-log");
+  if (log) log.scrollTop = log.scrollHeight;
+  if (hadFocus) { const ta = $("#ask-text"); ta.focus({ preventScroll: true }); ta.setSelectionRange(ta.value.length, ta.value.length); }
+  if (threadRunning(t)) pollAsk(r.key, t.id);
+}
+
+function updateLive(r) {
+  const live = $("#ask-live");
+  const t = askSelection(r).thread;
+  if (!live || !threadRunning(t)) return;
+  const log = $("#ask-log");
+  const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+  live.hidden = false;
+  live.innerHTML = liveHtml(t.job);
+  if (atBottom) log.scrollTop = log.scrollHeight;
+}
+
+function pollAsk(key, threadId) {
+  if (state.ask.polling === `${key}|${threadId}`) return;
+  state.ask.polling = `${key}|${threadId}`;
+  const tick = async () => {
+    const r = state.reviews.find((x) => x.key === key);
+    if (!r || state.ask.polling !== `${key}|${threadId}`) return;
+    try {
+      const data = await api(`${prUrl(r, "chat")}?thread=${encodeURIComponent(threadId)}`);
+      r.chats = data.threads;
+      if (threadRunning(data.thread)) {
+        if (state.selected === key) renderAskPanel();
+        return setTimeout(tick, ASK_POLL_MS);
+      }
+    } catch (e) {
+      state.ask.polling = null;
+      return;
+    }
+    state.ask.polling = null;
+    if (state.selected === key) { renderAskPanel(); if (state.mode === "changes") renderDetail(); }
+  };
+  setTimeout(tick, ASK_POLL_MS);
+}
+
+async function sendAsk(text) {
+  const r = current();
+  const sel = askSelection(r);
+  const ta = $("#ask-text");
+  const body = (text ?? state.ask.draft[draftKey(r, sel.id)] ?? ta?.value ?? "").trim();
+  const note = $("#ask-note");
+  if (!body) { if (note) { note.className = "note err"; note.textContent = "Ask a question first."; } return; }
+  const send = $("[data-ask-send]");
+  if (send) send.disabled = true;
+  const payload = sel.thread ? { thread: sel.thread.id, body } : sel.anchor ? { anchor: sel.anchor, body } : { body };
+  try {
+    const data = await api(prUrl(r, "chat"), payload);
+    r.chats = data.threads;
+    delete state.ask.draft[draftKey(r, sel.id)];
+    if (sel.id === "new") delete state.ask.pending[r.key];
+    state.ask.thread[r.key] = data.thread.anchor ? data.thread.id : "pr";
+    renderAskPanel(true);
+    if (state.mode === "changes") renderDetail();
+    $("#ask-text")?.focus({ preventScroll: true });
+  } catch (e) {
+    if (send) send.disabled = false;
+    if (note) { note.className = "note err"; note.textContent = e.message; }
+  }
+}
+
+function inlineAskCards(r, diff, path, side, line) {
+  const active = askSelection(r).id;
+  return chatThreads(r).filter((t) => t.anchor && t.anchor.head === diff.head && t.anchor.path === path && t.anchor.side === side && t.anchor.line === line && !cardHidden(t)).map((t) => {
+    const last = lastClaude(t);
+    const excerpt = last ? last.text.replace(/```[\s\S]*?```/g, "").replace(/`|\*\*|^\s*(?:[#>]+|[-*]|\d+\.)\s+/gm, "").replace(/\s+/g, " ").trim() : "";
+    const head = threadRunning(t) ? `<span class="spin"></span>Claude is answering…` : `Claude thread on ${esc(anchorLabel(t.anchor))} · ${t.messages.length} message${t.messages.length === 1 ? "" : "s"}`;
+    return `<div class="ask-card ${state.ask.open && active === t.id ? "active" : ""}">
+      <div class="ask-card-head"><span class="dot"></span><span>${head}</span><span class="spacer"></span><button type="button" class="linkbtn" data-ask-open="${t.id}">Open in panel</button><button type="button" class="ask-x" data-ask-hide="${t.id}" title="Hide this card. The thread stays in the Ask Claude panel." aria-label="Hide this Claude card">×</button></div>
+      ${excerpt ? `<p class="ask-excerpt">${esc(excerpt.length > 220 ? `${excerpt.slice(0, 220)}…` : excerpt)}</p>` : ""}
+      ${last?.suggestion ? suggestionBox(r, t, last.suggestion) : ""}
+    </div>`;
+  }).join("");
+}
+
+function anchorRows(anchor) {
+  const file = [...document.querySelectorAll("#detail .dfile")].find((el) => el.dataset.path === anchor.path);
+  if (!file) return null;
+  const end = file.querySelector(`tr[data-side="${anchor.side}"][data-line="${anchor.line}"]`);
+  const start = anchor.start_line ? file.querySelector(`tr[data-side="${anchor.start_side}"][data-line="${anchor.start_line}"]`) : end;
+  return end ? { start, end } : null;
+}
+
+function editSuggestion(r, t) {
+  const text = lastClaude(t)?.suggestion || "";
+  if (state.mode !== "changes") { state.ask.pendingEdit = { key: r.key, id: t.id, text }; return setMode("changes"); }
+  const rows = anchorRows(t.anchor);
+  if (!rows) return alertInline(`Line ${t.anchor.line} of ${t.anchor.path} isn't in this diff any more.`);
+  const startIdx = rows.start && rows.start.dataset.hunk === rows.end.dataset.hunk ? Number(rows.start.dataset.idx) : null;
+  openComposer(rows.end, false, startIdx);
+  state.composer.text = text;
+  renderDetail();
+}
+
+function applyPendingEdit(r) {
+  const p = state.ask.pendingEdit;
+  if (!p || p.key !== r.key) return;
+  const t = chatThreads(r).find((x) => x.id === p.id);
+  state.ask.pendingEdit = null;
+  if (t) editSuggestion(r, t);
+}
+
+async function addSuggestion(r, t, button) {
+  const text = lastClaude(t)?.suggestion || "";
+  button.disabled = true;
+  try {
+    const { path, side, line, start_line, start_side, head } = t.anchor;
+    replaceReview(r.key, await api(prUrl(r, "drafts"), { path, side, line, head, ...(start_line ? { start_line, start_side } : {}), body: text }));
+    renderAskPanel(true);
+    renderDetail();
+  } catch (e) {
+    button.disabled = false;
+    alertInline(e.message);
+  }
+}
+
+function handleAskClick(e) {
+  const r = current();
+  if (!r) return false;
+  if (e.target.closest("[data-ask-toggle]")) { setAskOpen(!state.ask.open); if (state.mode === "changes") renderDetail(); return true; }
+  const line = e.target.closest("[data-ask-line]");
+  if (line) {
+    const tr = line.closest("tr");
+    const diff = state.diffs[r.key];
+    startLineThread(r, { path: tr.closest(".dfile").dataset.path, side: tr.dataset.side, line: Number(tr.dataset.line), head: diff.head });
+    return true;
+  }
+  if (e.target.closest("[data-lc-ask]")) {
+    const text = ($("#lc-text")?.value || "").trim();
+    const anchor = composerSpot(r);
+    state.composer = null;
+    startLineThread(r, anchor, text);
+    return true;
+  }
+  const hide = e.target.closest("[data-ask-hide]");
+  if (hide) {
+    const t = chatThreads(r).find((x) => x.id === hide.dataset.askHide);
+    if (t) { setCardHidden(t.id, t.messages.length); renderDetail(); }
+    return true;
+  }
+  const open = e.target.closest("[data-ask-open]");
+  if (open) { state.ask.thread[r.key] = open.dataset.askOpen; setAskOpen(true); renderDetail(); return true; }
+  const add = e.target.closest("[data-ask-add]");
+  if (add) { const t = chatThreads(r).find((x) => x.id === add.dataset.askAdd); if (t) addSuggestion(r, t, add); return true; }
+  const edit = e.target.closest("[data-ask-edit]");
+  if (edit) { const t = chatThreads(r).find((x) => x.id === edit.dataset.askEdit); if (t) editSuggestion(r, t); return true; }
+  if (!e.target.closest("#askpanel")) return false;
+  if (e.target.closest("[data-ask-close]")) { setAskOpen(false); if (state.mode === "changes") renderDetail(); return true; }
+  const pick = e.target.closest("[data-ask-thread]");
+  if (pick) {
+    state.ask.thread[r.key] = pick.dataset.askThread;
+    setCardHidden(pick.dataset.askThread, null);
+    renderAskPanel(true);
+    if (state.mode === "changes") { renderDetail(); const t = askSelection(r).thread; const rows = t?.anchor && anchorRows(t.anchor); rows?.end.scrollIntoView({ block: "center" }); }
+    return true;
+  }
+  if (e.target.closest("[data-ask-clear]")) { delete state.ask.pending[r.key]; state.ask.thread[r.key] = "pr"; renderAskPanel(true); return true; }
+  const chip = e.target.closest("[data-ask-chip]");
+  if (chip && !chip.disabled) { sendAsk(chip.dataset.askChip); return true; }
+  const send = e.target.closest("[data-ask-send]");
+  if (send && !send.disabled) { sendAsk(); return true; }
+  const ghost = e.target.closest("[data-ask-ghostty]");
+  if (ghost && !ghost.disabled) {
+    const t = askSelection(r).thread;
+    api(prUrl(r, "terminal"), { thread: t.id }).catch((err) => { const note = $("#ask-note"); if (note) { note.className = "note err"; note.textContent = err.message; } });
+    return true;
+  }
+  const del = e.target.closest("[data-ask-delete]");
+  if (del && !del.disabled) {
+    arm(del, "Delete this thread?", async () => {
+      try {
+        const data = await api(prUrl(r, "chat"), { thread: del.dataset.askDelete, delete: true });
+        r.chats = data.threads;
+        state.ask.thread[r.key] = "pr";
+        renderAskPanel(true);
+        if (state.mode === "changes") renderDetail();
+      } catch (err) { const note = $("#ask-note"); if (note) { note.className = "note err"; note.textContent = err.message; } }
+    });
+    return true;
+  }
+  return true;
+}
+
+function handleAskKey(e) {
+  const mod = e.metaKey || e.ctrlKey;
+  if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "j" && state.mode !== "flow" && current()) {
+    e.preventDefault();
+    const r = current();
+    if (state.composer && !state.composer.editId && state.composer.n === r.key) {
+      const text = ($("#lc-text")?.value || "").trim();
+      const anchor = composerSpot(r);
+      state.composer = null;
+      startLineThread(r, anchor, text);
+    } else if (state.ask.open && document.activeElement?.id !== "ask-text") $("#ask-text")?.focus({ preventScroll: true });
+    else { setAskOpen(!state.ask.open); if (state.mode === "changes") renderDetail(); }
+    return true;
+  }
+  if (e.target.id === "ask-text" && mod && e.key === "Enter") { e.preventDefault(); sendAsk(); return true; }
+  if (e.target.id === "ask-text" && e.key === "Escape") { e.target.blur(); return true; }
+  return false;
+}
+
 function changesHead(r, diff) {
   const adds = diff ? diff.files.reduce((n, f) => n + f.additions, 0) : 0;
   const dels = diff ? diff.files.reduce((n, f) => n + f.deletions, 0) : 0;
@@ -1247,8 +1643,8 @@ function changesHead(r, diff) {
   return `<section class="card changes-head" id="changes-head">
     <div class="line1">
       <span class="prnav"><button type="button" class="btn" data-drawer title="Show the PR queue (q)">☰ Queue</button><button type="button" class="btn" data-step="-1" title="Previous PR ([)">‹</button><span id="pr-pos"></span><button type="button" class="btn" data-step="1" title="Next PR (])">›</button></span>
-      ${repoTag(r, true)}<span class="mono">#${r.number}</span>${prStatePill(r) || `<span id="gh-status">${statusPill(state.status[r.key])}</span>`}${pill(r)}
-      <span class="rv-wrap"><button type="button" class="btn go" data-review-toggle ${reviewable ? "" : `disabled title="This PR is ${esc(r.pr_state.toLowerCase())}"`}>Submit review${drafts ? `<span class="cnt">${drafts}</span>` : ""}${REVIEW_CHEVRON}</button></span>
+      ${repoTag(r, true)}<span class="mono">#${r.number}</span>${prStatePill(r) || `<span id="gh-status">${statusPill(state.status[r.key])}</span>`}${myApproval(r) ? `<span class="pill mine">✓ You approved</span>` : ""}${pill(r)}
+      <span class="rv-wrap"><button type="button" class="btn" data-ask-toggle aria-pressed="${state.ask.open}" title="Ask Claude (⌘J)">Ask Claude</button> <button type="button" class="btn go" data-review-toggle ${reviewable ? "" : `disabled title="This PR is ${esc(r.pr_state.toLowerCase())}"`}>Submit review${drafts ? `<span class="cnt">${drafts}</span>` : ""}${REVIEW_CHEVRON}</button></span>
     </div>
     <h2>${esc(r.title)}</h2>
     <div class="meta">
@@ -1290,6 +1686,7 @@ function renderChanges(r) {
   const text = $("#lc-text");
   if (text && state.composer?.focus) { text.focus({ preventScroll: true }); text.setSelectionRange(text.value.length, text.value.length); state.composer.focus = false; }
   if (!state.status[r.key] && !prStatePill(r)) loadStatus(r);
+  applyPendingEdit(r);
 }
 
 async function loadDiff(r) {
@@ -1311,6 +1708,7 @@ function setMode(mode) {
   if (mode === state.mode) return;
   if (state.mode === "flow") flushAllSteps();
   state.mode = mode;
+  recordNav();
   try { localStorage.setItem("desk-mode", mode); } catch (e) {}
   applyMode();
   renderDetail();
@@ -1440,13 +1838,52 @@ async function saveComposer(kind, button) {
   }
 }
 
+const TOAST_MS = 12000;
+let toastTimer = null;
+
+function nextAwaiting(fromKey) {
+  const repo = activeRepoFilter();
+  const order = state.reviews.filter((r) => !repo || repoKey(r.repo) === repo);
+  const at = order.findIndex((r) => r.key === fromKey);
+  const after = order.slice(at + 1).concat(order.slice(0, Math.max(at, 0)));
+  return after.find((r) => r.key !== fromKey && awaitingYou(r)) || null;
+}
+
+function showReviewToast(r, event) {
+  const done = { APPROVE: ["ok", "✓", "You approved"], REQUEST_CHANGES: ["ok changes", "!", "You requested changes on"], COMMENT: ["ok comment", "✓", "Review posted on"] }[event];
+  const next = nextAwaiting(r.key);
+  const url = r.desk?.last_review?.url;
+  $("#toast").innerHTML = `<div class="toast"><span class="${done[0]}" aria-hidden="true">${done[1]}</span>
+    <span class="msg">${done[2]} <strong>#${r.number}</strong> <span class="ttl">${esc(r.title)}</span></span>
+    <span class="acts">${url ? `<a class="btn" href="${esc(url)}" target="_blank" rel="noopener">View on GitHub</a>` : ""}
+      ${next ? `<button type="button" class="btn primary" data-toast-next="${esc(next.key)}" title="#${next.number} ${esc(next.title)}">Next PR to review →</button>` : `<span class="note">You're all caught up.</span>`}
+      <button type="button" class="ask-x" data-toast-close aria-label="Dismiss">×</button></span></div>`;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { $("#toast").innerHTML = ""; }, TOAST_MS);
+}
+
+function handleToastClick(e) {
+  if (!e.target.closest("#toast")) return false;
+  const next = e.target.closest("[data-toast-next]");
+  if (next) {
+    $("#toast").innerHTML = "";
+    if (state.mode !== "review") setMode("review");
+    select(next.dataset.toastNext);
+    return true;
+  }
+  if (e.target.closest("[data-toast-close]")) { clearTimeout(toastTimer); $("#toast").innerHTML = ""; return true; }
+  return false;
+}
+
 async function submitReview(button) {
   const r = current();
   const note = $("#rv-note");
   button.disabled = true;
   button.textContent = "Submitting…";
   try {
-    replaceReview(r.key, await api(prUrl(r, `review`), { event: reviewEventFor(r), body: reviewBody(r.key).trim() }));
+    const event = reviewEventFor(r);
+    replaceReview(r.key, await api(prUrl(r, `review`), { event, body: reviewBody(r.key).trim() }));
+    showReviewToast(r, event);
     state.reviewOpen = null;
     setReviewBody(r.key, "");
     delete state.reviewEvent[r.key];
@@ -1519,7 +1956,37 @@ async function loadStatus(pr) {
   renderTally();
 }
 
-const renderKey = (r) => JSON.stringify([state.mode, r.head, r.reviewed_at, r.critical_count, r.linear, r.desk, r.recheck, r.recheck_job, r.current_head, r.pr_state, [...state.expanded]]);
+const renderKey = (r) => JSON.stringify([state.mode, r.head, r.reviewed_at, r.critical_count, r.linear, r.desk, r.recheck, r.recheck_job, r.current_head, r.pr_state, [...state.expanded], chatThreads(r).map((t) => [t.id, t.messages.length, threadRunning(t)])]);
+
+let restoringNav = false;
+
+function recordNav(replace = false) {
+  if (restoringNav) return;
+  const r = current();
+  const entry = { key: state.selected, mode: state.mode };
+  const same = history.state && history.state.key === entry.key && history.state.mode === entry.mode;
+  try { history[replace || same ? "replaceState" : "pushState"](entry, "", r ? `#${r.repo}/${r.number}` : location.pathname); } catch (e) {}
+}
+
+function restoreNav(entry) {
+  if (!entry) return;
+  restoringNav = true;
+  try {
+    if (entry.mode && entry.mode !== state.mode) setMode(entry.mode);
+    if (entry.key && entry.key !== state.selected && state.reviews.some((r) => r.key === entry.key)) select(entry.key);
+  } finally { restoringNav = false; }
+}
+
+window.addEventListener("popstate", (e) => {
+  const fromHash = reviewFromHash();
+  restoreNav(e.state || (fromHash ? { key: fromHash.key, mode: state.mode } : null));
+});
+
+document.addEventListener("mouseup", (e) => {
+  if (e.button !== 3 && e.button !== 4) return;
+  e.preventDefault();
+  if (e.button === 3) history.back(); else history.forward();
+});
 
 function select(key) {
   state.selected = key;
@@ -1527,7 +1994,7 @@ function select(key) {
   document.body.classList.remove("drawer-open");
   const r = current();
   if (r && activeRepoFilter() && repoKey(r.repo) !== activeRepoFilter()) state.repoFilter = "";
-  try { history.replaceState(null, "", r ? `#${r.repo}/${r.number}` : location.pathname); } catch (e) {}
+  recordNav();
   renderQueue();
   updateRail();
   renderDetail();
@@ -1579,6 +2046,7 @@ document.addEventListener("change", (e) => {
 });
 
 document.addEventListener("keydown", (e) => {
+  if (handleAskKey(e)) return;
   if (state.mode === "flow" && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") { e.preventDefault(); flushAllSteps(); return; }
   if (state.mode === "flow" && handleFlowKey(e)) return;
   if (e.target.id === "lc-text" && (e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); return saveComposer(state.composer?.editId ? "edit" : "draft"); }
@@ -1595,8 +2063,8 @@ document.addEventListener("keydown", (e) => {
   else if (changes && e.key === "q") document.body.classList.toggle("drawer-open");
   else if (changes && e.key === "]") stepPr(1);
   else if (changes && e.key === "[") stepPr(-1);
-  else if (changes && e.key === "j") stepFile(1);
-  else if (changes && e.key === "k") stepFile(-1);
+  else if (changes && (e.key === "j" || e.key === "ArrowRight")) { e.preventDefault(); stepFile(1); }
+  else if (changes && (e.key === "k" || e.key === "ArrowLeft")) { e.preventDefault(); stepFile(-1); }
   else if (changes && e.key === "/") { e.preventDefault(); $("#tree-filter")?.focus(); }
   else return;
 });
@@ -1606,6 +2074,7 @@ window.addEventListener("resize", measureHead);
 document.addEventListener("input", (e) => {
   if (e.target instanceof Element && e.target.closest("#flow")) return handleFlowInput(e);
   if (e.target.id === "lc-text" && state.composer) { state.composer.text = e.target.value; return; }
+  if (e.target.id === "ask-text") { const r = current(); if (r) state.ask.draft[draftKey(r, askSelection(r).id)] = e.target.value; return; }
   if (e.target.id === "rv-body") { setReviewBody(state.selected, e.target.value); syncReviewSubmit(); return; }
   if (e.target.id === "tree-filter") {
     state.treeFilter = e.target.value;
@@ -1619,6 +2088,8 @@ document.addEventListener("input", (e) => {
 
 document.addEventListener("click", async (e) => {
   if (handleReviewClick(e)) return;
+  if (handleToastClick(e)) return;
+  if (handleAskClick(e)) return;
   if (state.skillPop && !e.target.closest("#fskills")) { state.skillPop = false; renderSkills(); }
   if (state.mode === "flow" && e.target.closest("#flow")) return handleFlowClick(e);
   const failedPr = e.target.closest("[data-wpr]");
@@ -2771,6 +3242,7 @@ async function refresh() {
     if (fromHash && !visible().includes(fromHash)) state.repoFilter = "";
     state.selected = (fromHash || visible()[0] || reviews[0])?.key ?? null;
     state.renderedKey = null;
+    recordNav(true);
   }
   renderQueue();
   updateRail();
@@ -2783,6 +3255,9 @@ async function refresh() {
 (function start() {
   document.querySelectorAll(".watch-channel").forEach((el) => { el.textContent = CONFIG.watch_channel; });
   try { const saved = localStorage.getItem("desk-mode"); if (saved === "changes" || saved === "flow") state.mode = saved; } catch (e) {}
+  try { state.ask.open = localStorage.getItem("desk-ask-open") === "1"; } catch (e) {}
+  try { state.ask.hidden = JSON.parse(localStorage.getItem("desk-ask-hidden") || "{}") || {}; } catch (e) {}
+  document.body.classList.toggle("ask-open", state.ask.open);
   applyMode();
   try {
     const saved = localStorage.getItem("desk-filter");

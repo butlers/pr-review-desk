@@ -16,6 +16,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import chat
 import flow
 import repos
 import runner
@@ -85,7 +86,7 @@ STATIC = {
 }
 ROUTE = re.compile(
     r"^/api/pr/([A-Za-z0-9-]+)/([A-Za-z0-9._-]+)/(\d+)/"
-    r"(snippet|status|approve|recheck|terminal|diff|viewed|drafts|comment|review|items/(\d+)(/post|/dismiss)?)$"
+    r"(snippet|status|approve|recheck|terminal|diff|viewed|drafts|comment|review|chat|items/(\d+)(/post|/dismiss)?)$"
 )
 STEP_ROUTE = re.compile(r"^/api/flow/steps/(.*)$")
 LOG_ROUTE = re.compile(r"^/api/logs/([A-Za-z0-9-]+)/([A-Za-z0-9._-]+)/(.*)$")
@@ -272,6 +273,7 @@ def _repo_reviews(t: Target) -> list[dict]:
         review["current_head"] = live.get("head")
         review["recheck"] = _recheck(t, review)
         review["recheck_job"] = RECHECKS.job(t, number)
+        review["chats"] = CHATS.threads(_chat_path(t, number), review["key"])
         reviews.append(review)
     verdicts = my_verdicts(t, [r["number"] for r in reviews if r["pr_state"] in ("OPEN", "UNKNOWN")])
     for review in reviews:
@@ -615,6 +617,7 @@ def submit_review(t: Target, number: int, event: str, body: str) -> dict:
         c.update({"status": "posted", "url": review.get("html_url"), "posted_at": review.get("submitted_at")})
     if event == "APPROVE":
         state.update({"approved_url": review.get("html_url"), "approved_at": review.get("submitted_at")})
+    state["last_review"] = {"event": event, "url": review.get("html_url"), "at": review.get("submitted_at")}
     _save_desk_state(t, number, state)
     _status_cache.pop((t.key, number), None)
     _forget_verdicts(t)
@@ -741,6 +744,115 @@ class Rechecks:
 
 
 RECHECKS = Rechecks()
+CHATS = chat.Chats(CLAUDE_BIN, model=CONFIG.get("chat_model", ""), effort=CONFIG.get("chat_effort", chat.DEFAULT_EFFORT))
+CHAT_FILE_LINES = 400
+CHAT_DIFF_LINES = 1500
+
+
+def _chat_path(t: Target, number: int) -> Path:
+    return t.folder / f"{number}.chat.json"
+
+
+def _anchor_excerpt(diff: dict, anchor: dict) -> str:
+    f = next((f for f in diff["files"] if f["path"] == anchor["path"]), None)
+    if f is None:
+        return "(this file isn't in the diff)"
+    rows = [l for h in f["hunks"] for l in h["lines"]]
+    spot = lambda l: ("LEFT", l["o"]) if l["k"] == "del" else ("RIGHT", l["n"])
+    start = (anchor.get("start_side", anchor["side"]), anchor.get("start_line", anchor["line"]))
+    end = (anchor["side"], anchor["line"])
+    idx = [i for i, l in enumerate(rows) if spot(l) in (start, end)]
+    if not idx:
+        return "(these lines aren't in the diff)"
+    sign = {"add": "+", "del": "-", "ctx": " "}
+    return "\n".join(f"{sign[l['k']]}{l['t']}" for l in rows[min(idx):max(idx) + 1])
+
+
+def _changed_files(diff: dict) -> str:
+    return "\n".join(f"{f['status']:9} {f['path']} (+{f['additions']} -{f['deletions']})" for f in diff["files"])
+
+
+def _diff_text(diff: dict, limit: int) -> str | None:
+    """The PR's diff rebuilt from the parsed files, or None when it runs past the limit."""
+    sign = {"add": "+", "del": "-", "ctx": " "}
+    out = []
+    for f in diff["files"]:
+        out.append(f"--- {f['old_path']}\n+++ {f['path']}")
+        for h in f["hunks"]:
+            out.append(h["header"])
+            out.extend(f"{sign[l['k']]}{l['t']}" for l in h["lines"])
+        if len(out) > limit:
+            return None
+    return "\n".join(out)
+
+
+def _file_at_head(t: Target, head: str, path: str) -> str:
+    try:
+        lines = _show(t, head, path).splitlines()
+    except DeskError:
+        return ""
+    shown = "\n".join(f"{i:5} {line}" for i, line in enumerate(lines[:CHAT_FILE_LINES], start=1))
+    more = f"\n… {len(lines) - CHAT_FILE_LINES} more lines; read them with git show if you need them" if len(lines) > CHAT_FILE_LINES else ""
+    return f"```\n{shown}{more}\n```"
+
+
+def chat_preamble(t: Target, number: int, anchor: dict | None) -> str:
+    review = _review(t, number)
+    diff = pr_diff(t, number)
+    head, base = diff["head"], diff["merge_base"]
+    report = t.folder / f"{number}.md"
+    lines = [
+        f"I'm reviewing PR #{number} in {t.repo}: \"{review.get('title', '')}\" (https://github.com/{t.repo}/pull/{number}).",
+        f"Its head is {head}, fetched locally as refs/desk/pr/{number}; it branches from {diff['base']} at {base}. "
+        f"See the change with `git diff {base} {head}` and read files with `git show {head}:<path>`. "
+        "The working tree may be on another branch, so don't read this PR's files from it.",
+        f"An earlier automated review of this PR is at {report}; read it only if it helps." if report.exists() else "",
+        "Only read: never check out or switch branches, edit files, or post anything to GitHub.",
+        "Answer like a senior engineer pairing with me on the review: short and direct, citing code as path:line.",
+        f"Files this PR changes:\n{_changed_files(diff)}",
+    ]
+    if anchor:
+        where = anchor["path"] + (f" lines {anchor['start_line']}-{anchor['line']}" if anchor.get("start_line") else f" line {anchor['line']}")
+        lines += [
+            f"My question is about {where} ({'the old side' if anchor['side'] == 'LEFT' else 'the new side'} of the diff):",
+            "```diff\n" + _anchor_excerpt(diff, anchor) + "\n```",
+            "A review comment goes in a fenced code block tagged review-comment, written as me to the PR author in a few "
+            "sentences at most. Add one only when I ask you to draft a comment, or when you found a real problem the author "
+            "should fix before merging: a bug, broken behaviour, a security or data risk, or a risky path with no test. "
+            "Never for style, naming, nits, or something you're unsure about; when in doubt, leave it out and just answer. "
+            "Before adding one I didn't ask for, check the problem against how this codebase already does the same thing "
+            "(sibling files, existing callers); if the code follows an existing pattern, it isn't a problem. "
+            "At most one such block per reply.",
+        ]
+        if anchor["side"] == "RIGHT":
+            body = _file_at_head(t, head, anchor["path"])
+            if body:
+                lines.append(f"{anchor['path']} at the PR head, with line numbers:\n{body}")
+    else:
+        whole = _diff_text(diff, CHAT_DIFF_LINES)
+        if whole is not None:
+            lines.append(f"The PR's full diff:\n```diff\n{whole}\n```")
+    lines.append("Answer from this context. Run a tool only when the answer depends on code that isn't shown here.")
+    return "\n\n".join(l for l in lines if l)
+
+
+def chat_ask(t: Target, number: int, data: dict, body: str) -> dict:
+    _review(t, number)
+    key = f"{t.repo}#{number}"
+    path = _chat_path(t, number)
+    if data.get("delete"):
+        return {"threads": CHATS.delete(path, key, str(data.get("thread", "")))}
+    thread = CHATS.ask(path, key, _checkout(t), body, thread_id=str(data.get("thread") or ""), anchor=data.get("anchor"),
+                       preamble=lambda anchor: chat_preamble(t, number, anchor))
+    return {"thread": thread, "threads": CHATS.threads(path, key)}
+
+
+def chat_get(t: Target, number: int, thread_id: str) -> dict:
+    key = f"{t.repo}#{number}"
+    path = _chat_path(t, number)
+    if thread_id:
+        return {"thread": CHATS.thread(path, key, thread_id), "threads": CHATS.threads(path, key)}
+    return {"threads": CHATS.threads(path, key)}
 
 
 def runner_config(t: Target) -> runner.RunnerConfig:
@@ -1247,9 +1359,15 @@ def _step_file(file: str) -> str:
     return file
 
 
-def open_in_ghostty(t: Target, number: int) -> dict:
+def open_in_ghostty(t: Target, number: int, thread_id: str = "") -> dict:
     report = t.folder / f"{number}.md"
-    if not report.is_file():
+    if thread_id:
+        thread = CHATS.thread(_chat_path(t, number), f"{t.repo}#{number}", thread_id)
+        if not thread.get("session_started"):
+            raise DeskError(HTTPStatus.CONFLICT, "this thread has no Claude session yet; ask it something first")
+        if not t.checkout.is_dir():
+            raise DeskError(HTTPStatus.CONFLICT, f"{t.repo} has no checkout, so its chat sessions can't be resumed")
+    elif not report.is_file():
         raise DeskError(HTTPStatus.NOT_FOUND, f"no review report for {t.repo} #{number}")
     if not GHOSTTY_APP.is_dir():
         raise DeskError(HTTPStatus.CONFLICT, f"Ghostty isn't installed at {GHOSTTY_APP}; set ghostty_app in desk.config.json")
@@ -1259,7 +1377,8 @@ def open_in_ghostty(t: Target, number: int) -> dict:
         f"and its head is fetched locally as refs/desk/pr/{number}; don't check out or switch branches. "
         "Don't post anything to GitHub. Summarize the review in a few lines, then wait for my questions."
     )
-    argv = ["open", "-na", str(GHOSTTY_APP), "--args", f"--working-directory={workdir}", "-e", str(CLAUDE_BIN), prompt]
+    command = ["--resume", thread["session_id"]] if thread_id else [prompt]
+    argv = ["open", "-na", str(GHOSTTY_APP), "--args", f"--working-directory={workdir}", "-e", str(CLAUDE_BIN), *command]
     done = subprocess.run(argv, check=False, capture_output=True, text=True, timeout=15)
     if done.returncode != 0:
         raise DeskError(HTTPStatus.INTERNAL_SERVER_ERROR, f"couldn't open Ghostty: {(done.stderr or '').strip()[-200:]}")
@@ -1416,8 +1535,11 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(HTTPStatus.NOT_FOUND, b"not found", "text/plain")
                 return self._json(HTTPStatus.OK, result)
             match = ROUTE.match(path)
-            if match and match.group(4) in ("snippet", "status", "diff"):
+            if match and match.group(4) in ("snippet", "status", "diff", "chat"):
                 t, number, action = target(match.group(1), match.group(2)), int(match.group(3)), match.group(4)
+                if action == "chat":
+                    params = dict(p.split("=", 1) for p in query.split("&") if "=" in p)
+                    return self._json(HTTPStatus.OK, chat_get(t, number, params.get("thread", "")))
                 if action == "snippet":
                     index = int(dict(p.split("=", 1) for p in query.split("&") if "=" in p).get("i", "-1"))
                     return self._json(HTTPStatus.OK, snippet(t, number, index))
@@ -1425,7 +1547,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(HTTPStatus.OK, pr_status(t, number))
                 return self._json(HTTPStatus.OK, pr_diff(t, number))
             return self._send(HTTPStatus.NOT_FOUND, b"not found", "text/plain")
-        except DeskError as e:
+        except (DeskError, chat.ChatError) as e:
             return self._json(e.status, {"error": str(e)})
         except OSError as e:
             return self._json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": str(e)})
@@ -1470,7 +1592,9 @@ class Handler(BaseHTTPRequestHandler):
             if action == "recheck":
                 return self._json(HTTPStatus.OK, RECHECKS.start(t, number))
             if action == "terminal":
-                return self._json(HTTPStatus.OK, open_in_ghostty(t, number))
+                return self._json(HTTPStatus.OK, open_in_ghostty(t, number, str(data.get("thread") or "")))
+            if action == "chat":
+                return self._json(HTTPStatus.OK, chat_ask(t, number, data, body))
             if action == "drafts":
                 return self._json(HTTPStatus.OK, save_draft(t, number, data, body))
             if action == "comment":
@@ -1489,7 +1613,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(HTTPStatus.OK, post_comment(t, number, index, body))
                 return self._json(HTTPStatus.OK, save_edit(t, number, index, body))
             return self._send(HTTPStatus.NOT_FOUND, b"not found", "text/plain")
-        except DeskError as e:
+        except (DeskError, chat.ChatError) as e:
             return self._json(e.status, {"error": str(e)})
         except flow.StepError as e:
             return self._json(HTTPStatus.BAD_REQUEST, {"error": e.reason, "file": e.file})

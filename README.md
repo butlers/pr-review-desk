@@ -10,6 +10,10 @@ It has two modes, switched from the top bar (or `c`):
 - **Changes**: a GitHub-style diff with a file tree, syntax highlighting and word-level changes. Click any line (or
   shift-click / drag the `+` for a range) to leave a comment, post it on its own, or collect comments and submit them
   as one review (Comment, Approve or Request changes).
+- **Ask Claude** (`⌘J`): a chat panel beside either view. Ask about the whole PR, or about a line or range with the
+  `?` in the diff's gutter or **Ask Claude** in the line composer. Line threads show a card under their line, and a
+  review comment Claude drafts can go straight into your review. Each thread is its own `claude` session, so
+  **Continue in Ghostty** picks it up with its history. Claude only reads code here; it can't edit files or post.
 
 Everything runs on `127.0.0.1`; nothing is hosted.
 
@@ -44,6 +48,8 @@ change any of it.
 | `reviews_dir` | Where review reports live (default `~/.claude/pr-reviews`) |
 | `runner` | What the watcher runs each tick: `"flow"`, your review flow (the default). `"pr-watch"` is deprecated: it runs a `pr-watch` skill on the `repo` above only |
 | `ghostty_app` | Path to Ghostty, for the report's "Open in Ghostty" button (default `/Applications/Ghostty.app`) |
+| `chat_effort` | Effort for Ask Claude answers: `low` (default, a few seconds), `medium`, `high` |
+| `chat_model` | Model for Ask Claude, e.g. `sonnet` (default: your Claude Code default) |
 
 Each repo has its own folder, `<reviews_dir>/repos/<owner>/<name>/`. Reviews are JSON files in its `desk/<number>.json`.
 Desk state (edits, dismissals, pending comments, viewed files) is kept beside them in `<number>.desk.json`, and parsed
@@ -139,13 +145,18 @@ The flow's steps run `claude` with auto permissions, and they read text the PR's
 comments and code. Prefer a dedicated checkout (or the desk's own clone) for each repo, and take care with **Every open PR** on a public
 repo, where anyone can open a PR. The steps are denied `gh` commands that review, comment on, edit, merge or close.
 
+Ask Claude runs `claude` in the repo's checkout with read tools only: Read, Grep, Glob and read-only `git`/search
+commands. Edits, web access, MCP servers and `gh` are off. It uses your Claude Code login, so it counts against your
+subscription unless the desk's environment sets `ANTHROPIC_API_KEY`.
+
 ## Keyboard
 
 | Key | Action |
 |---|---|
 | `c` | Toggle Review / Changes |
 | `[` / `]` | Previous / next PR (Changes) |
-| `j` / `k` | Next / previous file (Changes) |
+| `j` / `k`, `→` / `←` | Next / previous file (Changes) |
 | `q` | Show the PR queue (Changes) |
 | `/` | Filter files (Changes) |
 | `⌘↵` | Add the comment you're writing to your review |
+| `⌘J` | Open Ask Claude, or ask about the lines you're commenting on |

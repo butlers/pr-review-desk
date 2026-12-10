@@ -192,6 +192,17 @@ class ServerReposTest(unittest.TestCase):
         self.assertEqual(json.loads((api / "7.desk.json").read_text())["items"]["0"]["body"], "edited")
         self.assertFalse((web / "7.desk.json").exists())
 
+    def test_a_submitted_review_is_recorded_so_the_desk_can_confirm_it(self):
+        self.list_repos(repos.Entry("acme/web"))
+        self.save_review("acme/web", 7)
+        for event, approved in (("REQUEST_CHANGES", False), ("APPROVE", True)):
+            with self.subTest(event=event):
+                status, desk = self.request("POST", "/api/pr/acme/web/7/review", {"event": event, "body": "see inline"})
+                self.assertEqual(status, 200)
+                self.assertEqual(desk["last_review"], {"event": event, "url": "https://github.com/repos/acme/web/pulls/7/reviews",
+                                                       "at": "2026-12-09T10:00:00Z"})
+                self.assertEqual("approved_url" in desk, approved)
+
     def test_unknown_repo_route_is_404(self):
         self.list_repos(repos.Entry("acme/web"))
         self.save_review("acme/web", 7)
