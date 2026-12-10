@@ -46,6 +46,7 @@ class FakeGitHub:
         self.calls = []
         self.names = {}
         self.open_prs = {}
+        self.sizes = {}
         self.origins = {}
 
     def __call__(self, args, cwd=None, stdin=None, timeout=30):
@@ -67,7 +68,7 @@ class FakeGitHub:
         if args[:3] == ["gh", "pr", "view"]:
             return json.dumps({"state": "OPEN", "isDraft": False, "reviewDecision": "", "headRefOid": HEAD, "baseRefName": "main"})
         if args[:3] == ["gh", "api", "graphql"]:
-            return json.dumps({"data": {"repository": {}}})
+            return json.dumps({"data": {"repository": {f"pr{n}": size for n, size in self.sizes.items()}}})
         if args[:2] == ["gh", "api"] and "--method" in args:
             return json.dumps({"html_url": f"https://github.com/{args[2]}", "submitted_at": "2026-12-09T10:00:00Z"})
         return ""
@@ -191,6 +192,17 @@ class ServerReposTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(json.loads((api / "7.desk.json").read_text())["items"]["0"]["body"], "edited")
         self.assertFalse((web / "7.desk.json").exists())
+
+    def test_reviews_carry_the_pr_size_from_github_when_it_reports_one(self):
+        self.list_repos(repos.Entry("acme/web"))
+        self.save_review("acme/web", 7)
+        self.save_review("acme/web", 8)
+        self.github.open_prs = {"acme/web": (7, 8)}
+        self.github.sizes = {7: {"additions": 1678, "deletions": 642, "changedFiles": 48}}
+        status, reviews = self.request("GET", "/api/reviews")
+        self.assertEqual(status, 200)
+        self.assertEqual({r["number"]: r["size"] for r in reviews},
+                         {7: {"additions": 1678, "deletions": 642, "files": 48}, 8: None})
 
     def test_a_submitted_review_is_recorded_so_the_desk_can_confirm_it(self):
         self.list_repos(repos.Entry("acme/web"))

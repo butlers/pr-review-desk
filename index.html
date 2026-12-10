@@ -251,6 +251,11 @@ body.mode-changes.drawer-open .backdrop { display: block; position: fixed; inset
 .changes-head .line1 { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
 .changes-head h2 { font-family: var(--font-display); font-weight: 600; font-size: 1.15rem; line-height: 1.3; margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .changes-head .meta { font-size: 0.82rem; }
+.diffstat { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.diffstat .add-n, .diffstat .del-n { font-family: var(--font-mono); font-size: 0.92em; }
+.diffstat .squares { display: inline-flex; gap: 2px; margin: 0 2px; }
+.diffstat .sq { width: 8px; height: 8px; border-radius: 2px; background: var(--line); }
+.diffstat .sq.add { background: var(--clear); } .diffstat .sq.del { background: var(--crit); }
 .add-n { color: var(--clear); font-weight: 600; font-variant-numeric: tabular-nums; }
 .del-n { color: var(--crit); font-weight: 600; font-variant-numeric: tabular-nums; }
 .newer { color: var(--accent); }
@@ -862,6 +867,26 @@ function reportBodyHtml(r, preview = false) {
     ${(r.dropped || []).length ? `<section class="card dropped"><details><summary>${r.dropped.length} candidates checked and dropped</summary><ul>${r.dropped.map((d) => `<li>${inlineMd(d)}</li>`).join("")}</ul></details></section>` : ""}`;
 }
 
+const DIFFSTAT_SQUARES = 5;
+
+function prSize(r) {
+  const diff = state.diffs[r.key];
+  if (r.size) return r.size;
+  if (!diff?.files) return null;
+  return { additions: diff.files.reduce((n, f) => n + f.additions, 0), deletions: diff.files.reduce((n, f) => n + f.deletions, 0), files: diff.files.length };
+}
+
+function diffStat(size) {
+  if (!size) return "";
+  const { additions: add, deletions: del, files } = size;
+  const total = add + del;
+  const green = total ? Math.round((DIFFSTAT_SQUARES * add) / total) : 0;
+  const red = total ? Math.min(DIFFSTAT_SQUARES - green, Math.round((DIFFSTAT_SQUARES * del) / total)) : 0;
+  const squares = ["add", "del", "nil"].map((k, i) => `<span class="sq ${k}"></span>`.repeat([green, red, DIFFSTAT_SQUARES - green - red][i])).join("");
+  const label = `${add.toLocaleString()} lines added, ${del.toLocaleString()} removed, ${files} file${files === 1 ? "" : "s"}`;
+  return `<span class="diffstat" title="${esc(label)}"><span class="add-n">+${add.toLocaleString()}</span><span class="del-n">−${del.toLocaleString()}</span><span class="squares" aria-hidden="true">${squares}</span><span>${files} file${files === 1 ? "" : "s"}</span></span>`;
+}
+
 function renderDetail() {
   const r = current();
   if (!r) return;
@@ -877,6 +902,7 @@ function renderDetail() {
       <p class="eyebrow">${repoTag(r, true)}<span>#${r.number}</span><span id="gh-status">${statusPill(state.status[r.key])}</span></p>
       <h2>${esc(r.title)}</h2>
       <div class="meta">
+        ${diffStat(prSize(r))}
         <span>${esc(r.author_name)} (${esc(r.author_login)})</span>
         <span>Reviewed ${esc(reviewedLabel(r.reviewed_at))}</span>
         <span class="mono">${esc((checkedHead(r) || "").slice(0, 9))}</span>
@@ -1649,7 +1675,7 @@ function changesHead(r, diff) {
     <h2>${esc(r.title)}</h2>
     <div class="meta">
       <span>${esc(r.author_login)}</span>
-      ${diff ? `<span><span class="add-n">+${adds}</span> <span class="del-n">−${dels}</span> · ${diff.files.length} file${diff.files.length === 1 ? "" : "s"}</span>
+      ${diff ? `${diffStat({ additions: adds, deletions: dels, files: diff.files.length })}
       <span class="mono" title="Diffed against ${esc(diff.base)} at ${esc(diff.merge_base.slice(0, 9))}">${esc(diff.base)} ← ${esc(diff.head.slice(0, 9))}</span>
       ${newer ? `<span class="newer">Newer than the review (${esc(r.head.slice(0, 9))})</span>` : ""}` : ""}
       <a href="${esc(ghUrl(r))}/files" target="_blank" rel="noopener">Open on GitHub</a>

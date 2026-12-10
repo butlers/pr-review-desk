@@ -227,15 +227,15 @@ def _forget_verdicts(t: Target) -> None:
 
 
 def my_verdicts(t: Target, numbers: list[int]) -> dict[int, dict]:
-    """Your latest verdict review on each PR, in one GraphQL call; kept from the last good fetch when gh fails."""
+    """Your latest verdict review on each PR, in one GraphQL call that also fetches each PR's size; kept from the last good fetch when gh fails."""
     key = tuple(sorted(numbers))
     with _my_verdicts_lock:
-        cache = _my_verdicts.setdefault(t.key, {"fetched_at": 0.0, "numbers": (), "verdicts": {}})
+        cache = _my_verdicts.setdefault(t.key, {"fetched_at": 0.0, "numbers": (), "verdicts": {}, "sizes": {}})
         stale = time.time() - cache["fetched_at"] >= PR_STATES_CACHE_SECONDS or key != cache["numbers"]
         if stale and numbers:
             owner, name = t.repo.split("/")
             fields = " ".join(
-                f"pr{n}: pullRequest(number: {n}) {{ reviews(author: $me, last: 30) {{ nodes {{ state url submittedAt }} }} }}"
+                f"pr{n}: pullRequest(number: {n}) {{ additions deletions changedFiles reviews(author: $me, last: 30) {{ nodes {{ state url submittedAt }} }} }}"
                 for n in key
             )
             query = f"query($owner: String!, $name: String!, $me: String!) {{ repository(owner: $owner, name: $name) {{ {fields} }} }}"
@@ -244,17 +244,26 @@ def my_verdicts(t: Target, numbers: list[int]) -> dict[int, dict]:
                     ["gh", "api", "graphql", "-f", f"query={query}", "-f", f"owner={owner}", "-f", f"name={name}", "-f", f"me={github_login()}"]
                 )
                 repo = json.loads(raw)["data"]["repository"]
-                verdicts = {}
+                verdicts, sizes = {}, {}
                 for n in key:
+                    pr = repo.get(f"pr{n}") or {}
+                    if isinstance(pr.get("additions"), int) and isinstance(pr.get("deletions"), int):
+                        sizes[n] = {"additions": pr["additions"], "deletions": pr["deletions"], "files": pr.get("changedFiles") or 0}
                     nodes = [r for r in ((repo.get(f"pr{n}") or {}).get("reviews") or {}).get("nodes", []) if r["state"] in VERDICT_STATES]
                     if nodes:
                         latest = max(nodes, key=lambda r: r.get("submittedAt") or "")
                         verdicts[n] = {"state": latest["state"], "url": latest.get("url"), "submitted_at": latest.get("submittedAt")}
-                cache.update({"verdicts": verdicts, "numbers": key})
+                cache.update({"verdicts": verdicts, "sizes": sizes, "numbers": key})
             except (DeskError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError) as e:
                 sys.stderr.write(f"verdict refresh failed for {t.repo}: {e}\n")
             cache["fetched_at"] = time.time()
         return dict(cache["verdicts"])
+
+
+def pr_sizes(t: Target) -> dict[int, dict]:
+    """Additions, deletions and files of the open PRs the last my_verdicts call covered."""
+    with _my_verdicts_lock:
+        return dict((_my_verdicts.get(t.key) or {}).get("sizes") or {})
 
 
 def _repo_reviews(t: Target) -> list[dict]:
@@ -276,8 +285,10 @@ def _repo_reviews(t: Target) -> list[dict]:
         review["chats"] = CHATS.threads(_chat_path(t, number), review["key"])
         reviews.append(review)
     verdicts = my_verdicts(t, [r["number"] for r in reviews if r["pr_state"] in ("OPEN", "UNKNOWN")])
+    sizes = pr_sizes(t)
     for review in reviews:
         review["my_review"] = verdicts.get(review["number"])
+        review["size"] = sizes.get(review["number"])
     return reviews
 
 
