@@ -129,7 +129,6 @@ code, .mono { font-family: var(--font-mono); font-size: 0.86em; }
 .pathbar code { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 0.85rem; user-select: all; }
 
 .approve { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 12px; }
-.approve input { flex: 1 1 240px; min-width: 0; font: inherit; font-size: 0.88rem; padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--fg); }
 
 .btn { font: inherit; font-size: 0.82rem; font-weight: 500; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); cursor: pointer; white-space: nowrap; }
 .btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
@@ -308,7 +307,7 @@ table.diff tr.trow td { background: var(--gh-canvas); white-space: normal; font:
 .lc-head .spacer { flex: 1; }
 .lc .md { font-size: 0.9rem; }
 .lc-composer { padding: 10px; display: grid; gap: 8px; }
-.lc-composer textarea, .rv-panel textarea { width: 100%; min-height: 84px; resize: vertical; font: inherit; font-size: 0.9rem; line-height: 1.5; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--quote); color: var(--fg); }
+.lc-composer textarea { width: 100%; min-height: 84px; resize: vertical; font: inherit; font-size: 0.9rem; line-height: 1.5; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--quote); color: var(--fg); }
 .lc-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: flex-end; }
 .lc-actions .note { flex: 1; font-size: 0.8rem; color: var(--muted); }
 .lc-actions .note.err, .rv-panel .note.err { color: var(--crit); }
@@ -316,14 +315,38 @@ table.diff tr.trow td { background: var(--gh-canvas); white-space: normal; font:
 .prnav .btn { padding: 3px 9px; }
 .prnav #pr-pos { font-size: 0.78rem; color: var(--muted); padding: 0 4px; white-space: nowrap; }
 .rv-wrap { position: relative; margin-left: auto; }
-.rv-wrap .cnt { display: inline-block; min-width: 18px; margin-left: 6px; padding: 0 5px; border-radius: 999px; background: rgba(255,255,255,0.25); font-size: 0.74rem; }
-.rv-panel { position: absolute; right: 0; top: calc(100% + 6px); z-index: 10; width: min(440px, 80vw); display: grid; gap: 10px; padding: 14px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 12px 32px rgba(0,0,0,0.35); }
-.rv-panel h3 { margin: 0; font-size: 0.95rem; }
-.rv-panel label { display: grid; grid-template-columns: auto 1fr; gap: 0 8px; font-size: 0.88rem; cursor: pointer; }
-.rv-panel label small { grid-column: 2; color: var(--muted); font-size: 0.78rem; }
+[data-review-toggle] .chev { margin-left: 6px; vertical-align: -1px; }
+[data-review-toggle] .cnt { display: inline-block; min-width: 18px; margin-left: 6px; padding: 0 5px; border-radius: 999px; background: rgba(255,255,255,0.25); font-size: 0.74rem; }
+#rv-modal:empty { display: none; }
+#rv-modal { position: fixed; inset: 0; z-index: 50; display: grid; place-items: start center; padding: 8vh 16px 16px; background: rgba(0,0,0,0.45); overflow-y: auto; }
+.rv-panel { width: min(640px, 100%); background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 16px 48px rgba(0,0,0,0.4); }
+.rv-panel .rv-top { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px; border-bottom: 1px solid var(--line); }
+.rv-panel h3 { margin: 0; font-size: 1rem; }
+.rv-x { border: 0; background: none; color: var(--muted); font-size: 1.3rem; line-height: 1; cursor: pointer; padding: 2px 6px; border-radius: 6px; }
+.rv-x:hover { color: var(--fg); background: var(--sunken); }
+.rv-main { padding: 16px 18px; display: grid; gap: 16px; }
+.rv-editor { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.rv-bar { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; background: var(--sunken); border-bottom: 1px solid var(--line); padding: 6px 8px 0; flex-wrap: wrap; }
+.rv-tabs { display: flex; }
+.rv-tabs button { font: inherit; font-size: 0.85rem; padding: 6px 14px; border: 1px solid transparent; border-bottom: 0; border-radius: 6px 6px 0 0; background: none; color: var(--muted); cursor: pointer; margin-bottom: -1px; }
+.rv-tabs button[aria-selected="true"] { background: var(--surface); border-color: var(--line); color: var(--fg); }
+.rv-tools { display: flex; align-items: center; gap: 2px; padding-bottom: 4px; }
+.rv-tools button { border: 0; background: none; color: var(--muted); padding: 4px 6px; border-radius: 5px; cursor: pointer; display: inline-grid; place-items: center; }
+.rv-tools button:hover { color: var(--accent); background: var(--surface); }
+.rv-tools .sep { width: 1px; height: 16px; background: var(--line); margin: 0 4px; }
+.rv-tools[hidden] { display: none; }
+.rv-panel textarea { display: block; width: 100%; min-height: 140px; resize: vertical; font: inherit; font-size: 0.9rem; line-height: 1.5; padding: 10px 12px; border: 0; background: var(--surface); color: var(--fg); }
+.rv-panel textarea:focus { outline: 2px solid var(--accent); outline-offset: -2px; }
+.rv-preview { min-height: 140px; padding: 10px 12px; font-size: 0.9rem; }
+.rv-preview .empty { color: var(--muted); }
+.rv-hint { padding: 6px 12px; border-top: 1px dashed var(--line); font-size: 0.76rem; color: var(--muted); }
+.rv-events { display: grid; gap: 10px; }
+.rv-panel label { display: grid; grid-template-columns: auto 1fr; gap: 0 10px; font-size: 0.92rem; font-weight: 600; cursor: pointer; }
+.rv-panel label small { grid-column: 2; color: var(--muted); font-size: 0.8rem; font-weight: 400; }
 .rv-panel label.off { opacity: 0.5; cursor: default; }
-.rv-panel .actions { display: flex; gap: 8px; align-items: center; justify-content: flex-end; }
+.rv-panel .actions { display: flex; gap: 8px; align-items: center; justify-content: flex-end; padding: 12px 18px; border-top: 1px solid var(--line); }
 .rv-panel .note { flex: 1; font-size: 0.8rem; color: var(--muted); }
+.rv-panel [data-review-submit]::after { content: "⌘↵"; margin-left: 8px; font-family: var(--font-mono); font-size: 0.72rem; opacity: 0.7; }
 .findings-off { border: 1px dashed var(--line); border-radius: var(--radius); padding: 10px 14px; font-size: 0.85rem; color: var(--muted); }
 .findings-off button { margin-left: 6px; }
 @media (max-width: 860px) {
@@ -485,6 +508,7 @@ button.fchip.ghost:hover { color: var(--accent); border-color: var(--accent); }
   </div>
   <section id="flow" aria-label="Review flow"></section>
 </div>
+<div id="rv-modal"></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.1.6/purify.min.js"></script>
@@ -498,7 +522,7 @@ const ARM_MS = 4000;
 const RECHECK_POLL_MS = 5000;
 const state = { reviews: [], selected: null, filter: "all", renderedKey: null, status: {}, expanded: new Set(),
   mode: "review", diffs: {}, fold: {}, treeFilter: "", activeFile: null,
-  hl: {}, composer: null, reviewOpen: null, reviewBody: {}, reviewEvent: {},
+  hl: {}, composer: null, reviewOpen: null, reviewBody: {}, reviewEvent: {}, reviewTab: "write",
   flow: null, flowError: null, flowSel: null, skills: null, skillsError: null, skillPop: false, skillQuery: "", drag: null,
   trial: null, trialNote: null, repoFilter: "", repos: null, reposError: null, repoAdd: { repo: "", checkout: "", error: "", busy: false }, tryRepo: null };
 const LANG_BY_EXT = { py: "python", js: "javascript", mjs: "javascript", cjs: "javascript", jsx: "javascript", ts: "typescript", tsx: "typescript", css: "css", scss: "scss", json: "json", yml: "yaml", yaml: "yaml", md: "markdown", sh: "bash", toml: "ini", ini: "ini", cfg: "ini", sql: "sql", xml: "xml", svg: "xml" };
@@ -680,14 +704,13 @@ function myApproval(r) {
 function approveBlock(r) {
   const s = state.status[r.key];
   const approval = myApproval(r);
-  if (approval) return `<div class="approve"><span class="pill clear">You approved this on GitHub</span>${approval.url ? `<a href="${esc(approval.url)}" target="_blank" rel="noopener">View approval</a>` : ""}</div>`;
-  if (!s) return `<div class="approve"><span class="note">Checking whether you've already approved…</span></div>`;
-  const blocked = !s.error && s.state !== "OPEN";
-  return `<div class="approve">
-    <input id="approve-note" type="text" placeholder="Approval note (optional)" ${blocked ? "disabled" : ""}>
-    <button type="button" class="btn go" data-approve ${blocked ? "disabled" : ""}>Approve PR</button>
-    <span class="note" id="approve-msg"></span>
-  </div>`;
+  const closed = !prIsOpen(r) || (s && !s.error && s.state !== "OPEN");
+  const drafts = pendingDrafts(r).length;
+  const submit = `<button type="button" class="btn go" data-review-toggle ${closed ? "disabled" : ""}>Submit review${drafts ? `<span class="cnt">${drafts}</span>` : ""}${REVIEW_CHEVRON}</button>`;
+  const verdict = approval
+    ? `<span class="pill clear">You approved this on GitHub</span>${approval.url ? `<a href="${esc(approval.url)}" target="_blank" rel="noopener">View approval</a>` : ""}`
+    : !s ? `<span class="note">Checking whether you've already approved…</span>` : "";
+  return `<div class="approve">${submit}${verdict}</div>`;
 }
 
 function recheckBlock(r) {
@@ -772,6 +795,7 @@ function renderDetail() {
   const r = current();
   if (!r) return;
   updateModeCounts();
+  renderReviewModal();
   if (state.mode === "flow") return;
   if (state.mode === "changes") return renderChanges(r);
   $("#filetree").innerHTML = "";
@@ -1056,20 +1080,162 @@ function renderTree(r, diff) {
   if (hadFocus) { const input = $("#tree-filter"); input.focus(); input.setSelectionRange(input.value.length, input.value.length); }
 }
 
+const REVIEW_CHEVRON = `<svg class="chev" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>`;
+const reviewDraftKey = (key) => `desk-review-body:${key}`;
+
+function reviewBody(key) {
+  if (!(key in state.reviewBody)) {
+    try { state.reviewBody[key] = localStorage.getItem(reviewDraftKey(key)) || ""; } catch (e) { state.reviewBody[key] = ""; }
+  }
+  return state.reviewBody[key];
+}
+
+function setReviewBody(key, text) {
+  state.reviewBody[key] = text;
+  try { text ? localStorage.setItem(reviewDraftKey(key), text) : localStorage.removeItem(reviewDraftKey(key)); } catch (e) {}
+}
+
+const ownPr = (r) => !!state.repos?.login && r.author_login === state.repos.login;
+const reviewEventFor = (r) => (ownPr(r) ? "COMMENT" : state.reviewEvent[r.key] || "COMMENT");
+const reviewSubmittable = (r) => reviewEventFor(r) === "APPROVE" || !!reviewBody(r.key).trim() || pendingDrafts(r).length > 0;
+
+const svg = (inner) => `<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
+const MD_TOOLS = [
+  { name: "heading", title: "Heading", icon: svg(`<path d="M4 2.5v11M12 2.5v11M4 8h8"/>`), prefix: () => "### " },
+  { name: "bold", title: "Bold (⌘B)", key: "b", icon: svg(`<path d="M4.5 2.5h4.25a2.75 2.75 0 0 1 0 5.5H4.5zM4.5 8h5a2.75 2.75 0 0 1 0 5.5h-5z"/>`), wrap: "**" },
+  { name: "italic", title: "Italic (⌘I)", key: "i", icon: svg(`<path d="M7 2.5h5M4 13.5h5M10 2.5l-4 11"/>`), wrap: "_" },
+  { name: "quote", title: "Quote", icon: svg(`<path d="M2.5 3v10M6 4.5h7.5M6 8h7.5M6 11.5h5"/>`), prefix: () => "> " },
+  { name: "code", title: "Code (⌘E)", key: "e", icon: svg(`<path d="M5.5 4.5 2 8l3.5 3.5M10.5 4.5 14 8l-3.5 3.5"/>`), wrap: "`", block: "```" },
+  { name: "link", title: "Link (⌘K)", key: "k", icon: svg(`<path d="M7 9a2.5 2.5 0 0 0 3.5 0l2.5-2.5A2.5 2.5 0 0 0 9.5 3L8.75 3.75M9 7a2.5 2.5 0 0 0-3.5 0L3 9.5A2.5 2.5 0 0 0 6.5 13l.75-.75"/>`), link: true },
+  { sep: true },
+  { name: "ul", title: "Bulleted list", icon: svg(`<path d="M6 4h8M6 8h8M6 12h8"/><circle cx="2.75" cy="4" r=".6" fill="currentColor"/><circle cx="2.75" cy="8" r=".6" fill="currentColor"/><circle cx="2.75" cy="12" r=".6" fill="currentColor"/>`), prefix: () => "- " },
+  { name: "ol", title: "Numbered list", icon: svg(`<path d="M6.5 4h7.5M6.5 8h7.5M6.5 12h7.5M2.5 3l1-.5v3M2.25 9.5h2l-2 2.5h2"/>`), prefix: (i) => `${i + 1}. ` },
+  { name: "task", title: "Task list", icon: svg(`<rect x="1.75" y="2.25" width="4" height="4" rx=".75"/><path d="m2 11.5 1.25 1.25L5.5 10.5M8 4.25h6M8 11.75h6"/>`), prefix: () => "- [ ] " },
+  { sep: true },
+  { name: "undo", title: "Undo (⌘Z)", icon: svg(`<path d="M5.5 3.5 2.5 6.5l3 3M2.5 6.5h7a4 4 0 0 1 0 8H7"/>`) },
+];
+
+function applyMdTool(ta, name) {
+  const tool = MD_TOOLS.find((t) => t.name === name);
+  ta.focus();
+  if (name === "undo") return document.execCommand("undo");
+  const { selectionStart: start, selectionEnd: end, value } = ta;
+  const picked = value.slice(start, end);
+  let from = start, text, selFrom, selTo;
+  if (tool.prefix) {
+    from = value.lastIndexOf("\n", start - 1) + 1;
+    text = value.slice(from, end).split("\n").map((line, i) => tool.prefix(i) + line).join("\n");
+    selFrom = selTo = from + text.length;
+  } else if (tool.link) {
+    text = `[${picked}](url)`;
+    [selFrom, selTo] = picked ? [start + picked.length + 3, start + picked.length + 6] : [start + 1, start + 1];
+  } else {
+    const fenced = tool.block && picked.includes("\n");
+    const open = fenced ? `${tool.block}\n` : tool.wrap, close = fenced ? `\n${tool.block}` : tool.wrap;
+    text = open + picked + close;
+    selFrom = start + open.length;
+    selTo = selFrom + picked.length;
+  }
+  ta.setSelectionRange(from, end);
+  if (!document.execCommand("insertText", false, text)) {
+    ta.setRangeText(text, from, end, "end");
+    ta.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+  ta.setSelectionRange(selFrom, selTo);
+}
+
 function reviewPanel(r) {
-  const n = r.key;
-  const event = state.reviewEvent[n] || "COMMENT";
+  const event = reviewEventFor(r);
+  const own = ownPr(r);
   const drafts = pendingDrafts(r).length;
-  const opt = (value, label, hint) => `<label><input type="radio" name="rv-event" value="${value}" ${event === value ? "checked" : ""}> ${label}<small>${hint}</small></label>`;
-  return `<div class="rv-panel" role="dialog" aria-label="Finish your review">
-    <h3>Finish your review</h3>
-    <textarea id="rv-body" placeholder="Leave a summary (optional)">${esc(state.reviewBody[n] || "")}</textarea>
-    ${opt("COMMENT", "Comment", "Submit general feedback without explicit approval.")}
-    ${opt("APPROVE", "Approve", "Submit feedback and approve merging these changes.")}
-    ${opt("REQUEST_CHANGES", "Request changes", "Submit feedback that must be addressed before merging.")}
-    <div class="actions"><span class="note" id="rv-note">${drafts ? `${drafts} pending comment${drafts === 1 ? "" : "s"} will be posted.` : ""}</span>
-      <button type="button" class="btn" data-review-toggle>Cancel</button><button type="button" class="btn go" data-review-submit>Submit review</button></div>
+  const body = reviewBody(r.key);
+  const preview = state.reviewTab === "preview";
+  const opt = (value, label, hint) => {
+    const off = own && value !== "COMMENT";
+    return `<label class="${off ? "off" : ""}" ${off ? `title="GitHub doesn't let you ${value === "APPROVE" ? "approve" : "request changes on"} your own pull request"` : ""}><input type="radio" name="rv-event" value="${value}" ${event === value ? "checked" : ""} ${off ? "disabled" : ""}><span>${label}</span><small>${hint}</small></label>`;
+  };
+  const tools = MD_TOOLS.map((t) => (t.sep ? `<span class="sep"></span>` : `<button type="button" data-rv-tool="${t.name}" title="${t.title}" aria-label="${t.title}">${t.icon}</button>`)).join("");
+  return `<div class="rv-panel" role="dialog" aria-modal="true" aria-labelledby="rv-title">
+    <div class="rv-top"><h3 id="rv-title">Finish your review</h3><button type="button" class="rv-x" data-review-close aria-label="Close">×</button></div>
+    <div class="rv-main">
+      <div class="rv-editor">
+        <div class="rv-bar">
+          <div class="rv-tabs" role="tablist"><button type="button" role="tab" data-rv-tab="write" aria-selected="${!preview}">Write</button><button type="button" role="tab" data-rv-tab="preview" aria-selected="${preview}">Preview</button></div>
+          <div class="rv-tools" ${preview ? "hidden" : ""}>${tools}</div>
+        </div>
+        ${preview ? `<div class="rv-preview md">${body.trim() ? md(body) : `<p class="empty">Nothing to preview</p>`}</div>` : `<textarea id="rv-body" placeholder="Leave a comment">${esc(body)}</textarea>`}
+        <div class="rv-hint">Markdown supported. Attach images and files on GitHub.</div>
+      </div>
+      <div class="rv-events" role="radiogroup" aria-label="Review type">
+        ${opt("COMMENT", "Comment", "Submit general feedback without explicit approval.")}
+        ${opt("APPROVE", "Approve", "Submit feedback and approve merging these changes.")}
+        ${opt("REQUEST_CHANGES", "Request changes", "Submit feedback that must be addressed before merging.")}
+      </div>
+    </div>
+    <div class="actions"><span class="note" id="rv-note">${drafts ? `${drafts} pending comment${drafts === 1 ? "" : "s"} will be posted with this review.` : ""}</span>
+      <button type="button" class="btn" data-review-close>Cancel</button><button type="button" class="btn go" data-review-submit ${reviewSubmittable(r) ? "" : "disabled"}>Submit review</button></div>
   </div>`;
+}
+
+function renderReviewModal(force = false) {
+  const root = $("#rv-modal");
+  const r = current();
+  const open = r && state.mode !== "flow" && state.reviewOpen === r.key && prIsOpen(r);
+  if (!open) {
+    root.innerHTML = "";
+    delete root.dataset.key;
+    return;
+  }
+  if (!force && root.dataset.key === r.key) return;
+  root.dataset.key = r.key;
+  root.innerHTML = reviewPanel(r);
+  $("#rv-body")?.focus({ preventScroll: true });
+}
+
+function openReview() {
+  const r = current();
+  if (!r || !prIsOpen(r)) return;
+  state.reviewOpen = r.key;
+  state.reviewTab = "write";
+  renderReviewModal(true);
+}
+
+function closeReview() {
+  state.reviewOpen = null;
+  renderReviewModal();
+}
+
+function syncReviewSubmit() {
+  const r = current();
+  const button = $("[data-review-submit]");
+  if (r && button && !button.dataset.armed) button.disabled = !reviewSubmittable(r);
+}
+
+function handleReviewKey(e) {
+  const mod = e.metaKey || e.ctrlKey;
+  if (e.key === "Escape") { e.preventDefault(); return closeReview(); }
+  if (mod && e.key === "Enter") {
+    e.preventDefault();
+    const button = $("[data-review-submit]");
+    if (button && !button.disabled) button.click();
+    return;
+  }
+  const tool = mod && !e.shiftKey && !e.altKey && e.target.id === "rv-body" && MD_TOOLS.find((t) => t.key === e.key.toLowerCase());
+  if (tool) { e.preventDefault(); applyMdTool(e.target, tool.name); }
+}
+
+function handleReviewClick(e) {
+  if (e.target.closest("[data-review-toggle]")) { openReview(); return true; }
+  const modal = e.target.closest("#rv-modal");
+  if (!modal) return false;
+  if (e.target === modal || e.target.closest("[data-review-close]")) { closeReview(); return true; }
+  const tab = e.target.closest("[data-rv-tab]");
+  if (tab) { state.reviewTab = tab.dataset.rvTab; renderReviewModal(true); return true; }
+  const tool = e.target.closest("[data-rv-tool]");
+  if (tool) { const ta = $("#rv-body"); if (ta) applyMdTool(ta, tool.dataset.rvTool); return true; }
+  const submit = e.target.closest("[data-review-submit]");
+  if (submit && !submit.disabled) arm(submit, "Submit to GitHub?", () => submitReview(submit));
+  return true;
 }
 
 function changesHead(r, diff) {
@@ -1082,7 +1248,7 @@ function changesHead(r, diff) {
     <div class="line1">
       <span class="prnav"><button type="button" class="btn" data-drawer title="Show the PR queue (q)">☰ Queue</button><button type="button" class="btn" data-step="-1" title="Previous PR ([)">‹</button><span id="pr-pos"></span><button type="button" class="btn" data-step="1" title="Next PR (])">›</button></span>
       ${repoTag(r, true)}<span class="mono">#${r.number}</span>${prStatePill(r) || `<span id="gh-status">${statusPill(state.status[r.key])}</span>`}${pill(r)}
-      <span class="rv-wrap"><button type="button" class="btn primary" data-review-toggle ${reviewable ? "" : `disabled title="This PR is ${esc(r.pr_state.toLowerCase())}"`}>Finish review${drafts ? `<span class="cnt">${drafts}</span>` : ""}</button>${state.reviewOpen === r.key && reviewable ? reviewPanel(r) : ""}</span>
+      <span class="rv-wrap"><button type="button" class="btn go" data-review-toggle ${reviewable ? "" : `disabled title="This PR is ${esc(r.pr_state.toLowerCase())}"`}>Submit review${drafts ? `<span class="cnt">${drafts}</span>` : ""}${REVIEW_CHEVRON}</button></span>
     </div>
     <h2>${esc(r.title)}</h2>
     <div class="meta">
@@ -1280,9 +1446,9 @@ async function submitReview(button) {
   button.disabled = true;
   button.textContent = "Submitting…";
   try {
-    replaceReview(r.key, await api(prUrl(r, `review`), { event: state.reviewEvent[r.key] || "COMMENT", body: (state.reviewBody[r.key] || "").trim() }));
+    replaceReview(r.key, await api(prUrl(r, `review`), { event: reviewEventFor(r), body: reviewBody(r.key).trim() }));
     state.reviewOpen = null;
-    delete state.reviewBody[r.key];
+    setReviewBody(r.key, "");
     delete state.reviewEvent[r.key];
     delete state.status[r.key];
     renderQueue();
@@ -1291,21 +1457,13 @@ async function submitReview(button) {
   } catch (e) {
     button.disabled = false;
     button.textContent = "Submit review";
+    if (!note) return;
     note.className = "note err";
     note.textContent = e.message.includes("Can not approve your own") ? "GitHub doesn't let you approve your own PR." : e.message;
   }
 }
 
 async function handleChangesClick(e) {
-  if (e.target.closest("[data-review-toggle]")) {
-    const r = current();
-    state.reviewOpen = state.reviewOpen === r.key ? null : r.key;
-    renderDetail();
-    if (state.reviewOpen) $("#rv-body")?.focus({ preventScroll: true });
-    return true;
-  }
-  const submit = e.target.closest("[data-review-submit]");
-  if (submit) { arm(submit, "Submit to GitHub?", () => submitReview(submit)); return true; }
   if (e.target.closest("[data-lc-cancel]")) { state.composer = null; renderDetail(); return true; }
   const single = e.target.closest("[data-lc-single]");
   if (single) { arm(single, "Post to GitHub?", () => { single.textContent = "Posting…"; return saveComposer("single", single); }); return true; }
@@ -1356,7 +1514,7 @@ async function loadStatus(pr) {
   const slot = $("#gh-status");
   if (slot) slot.innerHTML = statusPill(state.status[key]);
   const r = current();
-  if (r && $("#approve-slot") && !$("#approve-note")?.value) $("#approve-slot").innerHTML = approveBlock(r);
+  if (r && $("#approve-slot")) $("#approve-slot").innerHTML = approveBlock(r);
   renderQueue();
   renderTally();
 }
@@ -1417,7 +1575,7 @@ function scheduleSave(i, text) {
 
 document.addEventListener("change", (e) => {
   if (e.target instanceof Element && e.target.closest("#flow")) return handleFlowChange(e);
-  if (e.target.name === "rv-event") state.reviewEvent[state.selected] = e.target.value;
+  if (e.target.name === "rv-event") { state.reviewEvent[state.selected] = e.target.value; syncReviewSubmit(); }
 });
 
 document.addEventListener("keydown", (e) => {
@@ -1425,7 +1583,7 @@ document.addEventListener("keydown", (e) => {
   if (state.mode === "flow" && handleFlowKey(e)) return;
   if (e.target.id === "lc-text" && (e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); return saveComposer(state.composer?.editId ? "edit" : "draft"); }
   if (e.target.id === "lc-text" && e.key === "Escape" && !e.target.value.trim()) { state.composer = null; return renderDetail(); }
-  if (e.key === "Escape" && state.reviewOpen && !(e.target instanceof Element && e.target.closest("textarea"))) { state.reviewOpen = null; return renderDetail(); }
+  if ($("#rv-modal").dataset.key) return handleReviewKey(e);
   if (e.metaKey || e.ctrlKey || e.altKey || (e.target instanceof Element && e.target.closest("input, textarea, select, [contenteditable]"))) {
     if (e.key === "Escape" && e.target.id === "tree-filter") e.target.blur();
     return;
@@ -1448,7 +1606,7 @@ window.addEventListener("resize", measureHead);
 document.addEventListener("input", (e) => {
   if (e.target instanceof Element && e.target.closest("#flow")) return handleFlowInput(e);
   if (e.target.id === "lc-text" && state.composer) { state.composer.text = e.target.value; return; }
-  if (e.target.id === "rv-body") { state.reviewBody[state.selected] = e.target.value; return; }
+  if (e.target.id === "rv-body") { setReviewBody(state.selected, e.target.value); syncReviewSubmit(); return; }
   if (e.target.id === "tree-filter") {
     state.treeFilter = e.target.value;
     const r = current();
@@ -1460,6 +1618,7 @@ document.addEventListener("input", (e) => {
 });
 
 document.addEventListener("click", async (e) => {
+  if (handleReviewClick(e)) return;
   if (state.skillPop && !e.target.closest("#fskills")) { state.skillPop = false; renderSkills(); }
   if (state.mode === "flow" && e.target.closest("#flow")) return handleFlowClick(e);
   const failedPr = e.target.closest("[data-wpr]");
@@ -1612,28 +1771,6 @@ document.addEventListener("click", async (e) => {
         note.textContent = err.message.includes("pull_request_review_thread.line")
           ? "GitHub only takes comments on lines this PR changed. Copy the comment and post it on the nearest changed line instead."
           : err.message;
-      }
-    });
-  }
-
-  const approveBtn = e.target.closest("[data-approve]");
-  if (approveBtn) {
-    return arm(approveBtn, `Approve ${repoLabel(current()?.repo)} #${current()?.number}?`, async () => {
-      const r = current();
-      const msg = $("#approve-msg");
-      approveBtn.disabled = true;
-      approveBtn.textContent = "Approving…";
-      try {
-        replaceReview(r.key, await api(prUrl(r, `approve`), { body: $("#approve-note").value.trim() }));
-        delete state.status[r.key];
-        renderQueue();
-        renderTally();
-        renderDetail();
-      } catch (err) {
-        approveBtn.disabled = false;
-        approveBtn.textContent = "Approve PR";
-        msg.className = "note err";
-        msg.textContent = err.message;
       }
     });
   }
